@@ -3987,3 +3987,65 @@ html { color-scheme: dark; }
   .vtr-db-label, .vtr-db-diff { font-size: 0.9375rem; }
   .vtr-axis { font-size: 0.75rem; }
 }
+
+/* ==================== [v24] PIATTAFORME ====================
+   Riga di filtri sotto la ricerca. Stessa grammatica dei chip delle
+   statistiche (pillola, superficie, accento quando premuto); in piu' il logo
+   ufficiale che arriva da TMDB, mostrato com'e'. Sul telefono la riga scorre
+   in orizzontale invece di andare a capo: resta una riga sola sopra la
+   libreria, e la sfumatura a destra dice che continua. */
+.plat-bar { margin: calc(var(--space-6) * -0.5) 0 var(--space-6); }
+.plat-bar[hidden] { display: none; }
+.plat-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+}
+.plat-chip {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  min-height: 40px; padding: 5px 14px 5px 6px; border-radius: var(--radius-pill);
+  background: var(--surface); border: 1px solid var(--surface-border-strong);
+  color: var(--text-muted); font: inherit; font-size: var(--fs-sm); font-weight: 600; white-space: nowrap;
+  cursor: pointer; transition: var(--transition);
+}
+.plat-chip:not(:has(.plat-logo)) { padding-left: 14px; }
+.plat-chip:hover { background: var(--surface-strong); color: var(--text); }
+.plat-chip:active { transform: scale(0.97); }
+.plat-chip[aria-pressed="true"] {
+  background: rgba(var(--accent-rgb), 0.14); border-color: rgba(var(--accent-rgb), 0.55); color: var(--text);
+}
+.plat-chip:focus-visible, .plat-clear:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.plat-logo {
+  flex-shrink: 0; width: 28px; height: 28px; border-radius: 8px; overflow: hidden;
+  background: var(--surface-strong);
+}
+.plat-logo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.plat-count {
+  min-width: 1.5em; padding: 1px 7px; border-radius: var(--radius-pill);
+  background: rgba(255,255,255,0.06); color: var(--text-muted);
+  font-size: var(--fs-xs); font-variant-numeric: tabular-nums; text-align: center;
+}
+.plat-chip[aria-pressed="true"] .plat-count { background: rgba(var(--accent-rgb), 0.28); color: var(--text); }
+.plat-foot { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: var(--space-4); row-gap: var(--space-1); margin-top: var(--space-2); padding-left: var(--space-1); }
+.plat-note { margin: 0; font-size: var(--fs-xs); color: var(--text-muted); }
+.plat-note b { color: var(--text); font-weight: 700; }
+.plat-clear {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  padding: 4px 8px; margin: -4px -8px; border: 0; border-radius: var(--radius-pill); background: none;
+  color: var(--accent-text); font: inherit; font-size: var(--fs-xs); font-weight: 700; white-space: nowrap; cursor: pointer;
+  transition: var(--transition);
+}
+.plat-clear:hover { background: rgba(var(--accent-rgb), 0.1); }
+.plat-clear i { font-size: 0.625rem; }
+@media (pointer: coarse) {
+  .plat-chip { min-height: 44px; }
+  .plat-clear { padding: 14px 10px; margin: -14px -10px; }
+}
+@media (max-width: 768px) {
+  .plat-row {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    margin: 0 calc(var(--space-4) * -1); padding: 2px var(--space-7) 2px var(--space-4);
+    -webkit-mask-image: linear-gradient(90deg, black 86%, transparent); mask-image: linear-gradient(90deg, black 86%, transparent);
+  }
+  .plat-row::-webkit-scrollbar { display: none; }
+  .plat-chip { flex-shrink: 0; }
+}
+@media print { .plat-bar { display: none !important; } }

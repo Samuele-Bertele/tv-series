@@ -900,7 +900,7 @@ let detailsVersion = 0;
 // qui, barre di avanzamento, Epopee), locandina, generi (ricerca, consigli).
 const detailsSignature = (d) => d ? JSON.stringify([
   d.next_episode_to_air, d.last_episode_to_air?.air_date, d.number_of_seasons, d.number_of_episodes, d.status, d.poster_path,
-  (d.seasons || []).map(s => [s.season_number, s.episode_count]), d.genre_ids,
+  (d.seasons || []).map(s => [s.season_number, s.episode_count]), d.genre_ids, d.platforms || null,
 ]) : 'null';
 
 // Deterministico per titolo, fra 0,8 e 1,2: senza, le voci scaricate tutte
@@ -922,6 +922,9 @@ const detailsMaxAge = (title, d) => {
 const isDetailsStale = (title) => {
   if (!showDetailsCache.has(title)) return true;
   const d = showDetailsCache.get(title);
+  // [v24] Scaricata prima che esistessero le piattaforme: va riscaricata una
+  // volta, in background e in coda alle altre (vedi refreshStaleDetails).
+  if (d && !Array.isArray(d.platforms)) return true;
   // Il "prossimo episodio" e' gia' uscito: il dato e' vecchio per definizione,
   // qualunque sia la sua eta'. E' il caso di "Prossime uscite" che mostra un
   // episodio di ieri invece di quello della settimana prossima.
@@ -1369,6 +1372,213 @@ const renderProvidersHtml = (prov) => {
   html += `<div class="wt-jw-attrib">Dati forniti da JustWatch${prov.link ? ` · <a href="${escapeHtml(prov.link)}" target="_blank" rel="noopener">vedi tutte le opzioni</a>` : ''}</div>`;
   return html;
 };
+
+// ==================== [v24] PIATTAFORME ====================
+// Su quali piattaforme in abbonamento si trova una serie IN ITALIA. Il dato e'
+// quello di JustWatch, che TMDB espone con watch/providers: arriva nella stessa
+// chiamata dei dettagli (append_to_response), quindi non costa richieste in
+// piu' e si aggiorna con i tempi della cache dettagli (detailsMaxAge).
+//
+// Contano solo abbonamento, gratis e gratis con pubblicita' (flatrate, free,
+// ads): noleggio e acquisto no, altrimenti quasi tutto sarebbe "su Prime
+// Video" e "su Apple TV" perche' lo si puo' comprare li'.
+//
+// Il riconoscimento e' per NOME e non per ID: JustWatch ha un ID diverso per
+// ogni variante ("Netflix Standard with Ads", "Paramount+ Amazon Channel") e
+// li cambia ai rebrand (Max e' tornato HBO Max). Un canale dentro Prime Video
+// conta per la piattaforma del canale, non per Prime Video.
+// Le prime sei sono sempre nella riga; le altre (`extra`) solo se almeno una
+// serie della libreria ci si trova.
+const PLATFORMS = [
+  { key: 'netflix',     label: 'Netflix',     match: /^netflix\b/ },
+  { key: 'disney',      label: 'Disney+',     match: /^disney\s*(\+|plus)/ },
+  { key: 'prime',       label: 'Prime Video', match: /^(amazon\s+)?prime\s+video\b/ },
+  { key: 'paramount',   label: 'Paramount+',  match: /^paramount\s*(\+|plus)/ },
+  { key: 'hbo',         label: 'HBO Max',     match: /^(hbo\s*)?max\b/ },
+  { key: 'now',         label: 'NOW',         match: /^now(\s*tv)?\b/ },
+  { key: 'apple',       label: 'Apple TV',    match: /^apple\s*tv\b/, extra: true },
+  { key: 'raiplay',     label: 'RaiPlay',     match: /^rai\s*play\b/, extra: true },
+  { key: 'crunchyroll', label: 'Crunchyroll', match: /^crunchyroll\b/, extra: true },
+];
+const PLATFORM_BY_KEY = new Map(PLATFORMS.map(p => [p.key, p]));
+const PLATFORM_OFFERS = ['flatrate', 'free', 'ads'];
+const PLATFORM_LOGOS_KEY = 'tvtracker-platform-logos';
+const PLATFORM_LOGOS_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
+
+const platformOfProvider = (name) => {
+  const n = String(name || '').trim().toLowerCase();
+  return PLATFORMS.find(p => p.match.test(n))?.key || null;
+};
+
+// Loghi ufficiali delle piattaforme, come li da' TMDB (logo_path). Si
+// raccolgono dalle risposte dei dettagli e, se ne manca qualcuno, dall'elenco
+// delle piattaforme italiane (una richiesta, al massimo una volta al mese).
+let platformLogos = {};
+let platformLogosAt = 0;
+try {
+  const raw = JSON.parse(localStorage.getItem(PLATFORM_LOGOS_KEY) || 'null');
+  if (raw && typeof raw.logos === 'object') { platformLogos = raw.logos || {}; platformLogosAt = Number(raw.at) || 0; }
+} catch (e) { /* voce corrotta: si riparte senza loghi */ }
+const savePlatformLogos = () => {
+  try { localStorage.setItem(PLATFORM_LOGOS_KEY, JSON.stringify({ at: platformLogosAt, logos: platformLogos })); }
+  catch (e) { console.warn('Impossibile salvare i loghi delle piattaforme:', e); }
+};
+
+// Fra le varianti di una piattaforma vince il logo di quella principale: il
+// nome piu' corto ("Netflix" su "Netflix Standard with Ads").
+const pickPlatformLogos = (providers) => {
+  const best = {};
+  for (const pr of providers || []) {
+    const key = platformOfProvider(pr.provider_name);
+    if (!key || !pr.logo_path) continue;
+    const len = String(pr.provider_name).length;
+    if (!best[key] || len < best[key].len) best[key] = { len, path: pr.logo_path };
+  }
+  return Object.fromEntries(Object.entries(best).map(([k, v]) => [k, v.path]));
+};
+
+const rememberPlatformLogos = (found) => {
+  let changed = false;
+  for (const [k, path] of Object.entries(found)) {
+    if (platformLogos[k] !== path) { platformLogos[k] = path; changed = true; }
+  }
+  if (changed) savePlatformLogos();
+  return changed;
+};
+
+// Dalla risposta watch/providers di una serie (gia' ristretta all'Italia) alle
+// chiavi delle piattaforme. [] = in Italia non e' in abbonamento da nessuna
+// parte (o solo a noleggio/acquisto).
+const platformsFromProviders = (it) => {
+  if (!it) return [];
+  const all = PLATFORM_OFFERS.flatMap(k => it[k] || []);
+  rememberPlatformLogos(pickPlatformLogos(all));
+  const keys = new Set(all.map(pr => platformOfProvider(pr.provider_name)).filter(Boolean));
+  return PLATFORMS.map(p => p.key).filter(k => keys.has(k));
+};
+
+let platformCatalogRun = null;
+let platformCatalogTriedAt = 0; // in memoria: se TMDB non risponde, non si ritenta a ogni render
+const ensurePlatformLogos = () => {
+  if (platformCatalogRun || !navigator.onLine) return;
+  const missing = PLATFORMS.some(p => !p.extra && !platformLogos[p.key]);
+  if (!missing || Date.now() - platformLogosAt < PLATFORM_LOGOS_MAX_AGE) return;
+  if (Date.now() - platformCatalogTriedAt < 60 * 60 * 1000) return;
+  platformCatalogTriedAt = Date.now();
+  platformCatalogRun = (async () => {
+    try {
+      const res = await fetch(`https://api.themoviedb.org/3/watch/providers/tv?api_key=${TMDB_API_KEY}&watch_region=IT&language=it-IT`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const j = await res.json();
+      platformLogosAt = Date.now();
+      rememberPlatformLogos(pickPlatformLogos(j.results));
+      savePlatformLogos();
+      renderPlatformBar();
+    } catch (e) { console.warn('Elenco piattaforme non disponibile:', e); }
+    finally { platformCatalogRun = null; }
+  })();
+};
+
+// null = non lo sappiamo ancora (dettagli mai scaricati, o scaricati prima
+// della v24 e non ancora rinfrescati); [] = in nessuna piattaforma.
+const platformsOfTitle = (title) => {
+  const d = showDetailsCache.get(title);
+  return Array.isArray(d?.platforms) ? d.platforms : null;
+};
+
+// Filtro attivo: piattaforme scelte (una basta: "Netflix o Prime Video").
+// Non si salva, come la ricerca: riaprendo l'app si rivede tutta la libreria.
+let platformFilter = new Set();
+
+const platformHit = (title) => {
+  if (!platformFilter.size) return true;
+  const p = platformsOfTitle(title);
+  return !!p && p.some(k => platformFilter.has(k));
+};
+
+const joinOr = (items) => items.length < 2 ? (items[0] || '') : `${items.slice(0, -1).join(', ')} o ${items[items.length - 1]}`;
+
+// Conteggi per serie, non per copia: Dexter in due categorie conta una volta.
+const platformCounts = () => {
+  const counts = Object.fromEntries(PLATFORMS.map(p => [p.key, 0]));
+  let pending = 0;
+  const selectedHits = new Set();
+  for (const e of librarySeries().items) {
+    const lists = e.titles.map(platformsOfTitle);
+    if (lists.every(l => l === null)) {
+      // In attesa: TMDB la conosce ma il dato non e' ancora arrivato. Una serie
+      // che TMDB non ha (dettagli null, aggiunta a mano) non arrivera' mai.
+      if (e.titles.some(t => showDetailsCache.get(t)) || e.copies.some(c => c.show.tmdbId)) pending++;
+      continue;
+    }
+    const keys = new Set(lists.flatMap(l => l || []));
+    keys.forEach(k => { counts[k]++; });
+    if ([...keys].some(k => platformFilter.has(k))) selectedHits.add(e.key);
+  }
+  return { counts, pending, selected: selectedHits.size };
+};
+
+const renderPlatformBar = () => {
+  const bar = document.getElementById('platformBar');
+  if (!bar) return;
+  if (!data.some(c => c.shows.length)) { bar.hidden = true; bar.innerHTML = ''; return; }
+  bar.hidden = false;
+  const { counts, pending, selected } = platformCounts();
+  const shown = PLATFORMS.filter(p => !p.extra || counts[p.key] > 0 || platformFilter.has(p.key));
+  // Una piattaforma scelta che non esiste piu' nella riga non deve restare un
+  // filtro invisibile.
+  for (const k of [...platformFilter]) if (!shown.some(p => p.key === k)) platformFilter.delete(k);
+  const chips = shown.map(p => {
+    const on = platformFilter.has(p.key);
+    const logo = platformLogos[p.key];
+    return `<button type="button" class="plat-chip${on ? ' is-on' : ''}" data-platform="${p.key}" aria-pressed="${on}">`
+      + (logo ? `<span class="plat-logo"><img src="https://image.tmdb.org/t/p/w92${escapeHtml(logo)}" alt="" loading="lazy" decoding="async"></span>` : '')
+      + `<span class="plat-name">${escapeHtml(p.label)}</span><span class="plat-count">${fmtInt(counts[p.key])}<span class="sr-only"> serie</span></span></button>`;
+  }).join('');
+  const names = PLATFORMS.filter(p => platformFilter.has(p.key)).map(p => p.label);
+  const waiting = pending ? ` Mancano ancora i dati di ${fmtInt(pending)} serie.` : '';
+  const note = platformFilter.size
+    ? (selected
+      ? `<b>${fmtInt(selected)}</b> serie su ${escapeHtml(joinOr(names))}.${waiting} Dati JustWatch.`
+      : `Nessuna serie della libreria su ${escapeHtml(joinOr(names))}.${waiting} Dati JustWatch.`)
+    : `Abbonamenti in Italia, dati JustWatch.${waiting}`;
+  // "Mostra tutte" sta sotto, accanto al conteggio, e non in coda ai chip: in
+  // coda andava a capo su desktop e sul telefono finiva fuori dallo schermo.
+  // Sul telefono la riga scorre: ridisegnandola si perderebbe il punto in cui
+  // eri, e toccando HBO Max in fondo si tornerebbe a Netflix.
+  const scrollX = bar.querySelector('.plat-row')?.scrollLeft || 0;
+  bar.innerHTML = `<div class="plat-row" role="group" aria-label="Filtra per piattaforma">${chips}</div>`
+    + `<div class="plat-foot"><p class="plat-note" role="status">${note}</p>`
+    + (platformFilter.size ? `<button type="button" class="plat-clear"><i class="fas fa-times" aria-hidden="true"></i> Mostra tutte</button>` : '')
+    + `</div>`;
+  if (scrollX) bar.querySelector('.plat-row').scrollLeft = scrollX;
+  bar.querySelectorAll('.plat-logo img').forEach(img => img.addEventListener('error', () => img.parentElement.remove(), { once: true }));
+  ensurePlatformLogos();
+};
+
+const setPlatformFilter = (next) => {
+  platformFilter = next;
+  const focusKey = document.activeElement?.closest?.('#platformBar .plat-chip')?.dataset.platform;
+  renderPlatformBar();
+  applySearch();
+  // Il riquadro e' stato ridisegnato: il fuoco torna sul chip appena premuto,
+  // altrimenti con la tastiera si ricomincia ogni volta dal primo.
+  const again = focusKey && document.querySelector(`#platformBar .plat-chip[data-platform="${focusKey}"]`);
+  if (again) again.focus();
+  else if (!platformFilter.size) document.querySelector('#platformBar .plat-chip')?.focus();
+};
+
+document.addEventListener('click', (e) => {
+  const chip = e.target.closest?.('#platformBar .plat-chip');
+  if (chip) {
+    const next = new Set(platformFilter);
+    const k = chip.dataset.platform;
+    if (next.has(k)) next.delete(k); else next.add(k);
+    setPlatformFilter(next);
+    return;
+  }
+  if (e.target.closest?.('#platformBar .plat-clear')) setPlatformFilter(new Set());
+});
 
 // ==================== DRAG STATE ====================
 // [v20] Vedi la sezione DRAG & DROP piu' sotto: il trascinamento e' ora a
@@ -2158,7 +2368,7 @@ const fetchShowDetails = async (title, knownId = null, { force = false, urgent =
       // si conserva solo il minimo indispensabile (vedi sotto): la risposta
       // grezza contiene centinaia di nomi e decine di video, e questa cache
       // finisce in localStorage.
-      const dr = await fetch(`https://api.themoviedb.org/3/tv/${tmdbId}?api_key=${TMDB_API_KEY}&language=it-IT&append_to_response=credits,videos&include_video_language=it,en,null`);
+      const dr = await fetch(`https://api.themoviedb.org/3/tv/${tmdbId}?api_key=${TMDB_API_KEY}&language=it-IT&append_to_response=credits,videos,watch/providers&include_video_language=it,en,null`);
       if (!dr.ok) throw new Error(`details HTTP ${dr.status}`);
       const details = await dr.json();
       const filteredSeasons = (details.seasons||[]).filter(s=>s.season_number>0).sort((a,b)=>a.season_number-b.season_number);
@@ -2189,7 +2399,9 @@ const fetchShowDetails = async (title, knownId = null, { force = false, urgent =
           name: c.name, character: c.character || '', profile_path: c.profile_path || null
         })),
         trailer: pickTrailer(details.videos?.results),
-        backdrop_path: details.backdrop_path || null
+        backdrop_path: details.backdrop_path || null,
+        // [v24] Piattaforme in abbonamento in Italia (vedi PLATFORMS).
+        platforms: platformsFromProviders(details['watch/providers']?.results?.IT),
       };
       storeDetails(title, showDetails); // [PERF] disponibile subito anche nella prossima sessione
       failedFetchAt.delete(title); // [FIX LOOP] se ora va a buon fine, cancella eventuali fallimenti precedenti
@@ -2454,23 +2666,27 @@ const SEARCH_SECTIONS = [
   { container: 'legendsContainer',  card: '.legend-card' },
 ];
 
+// [v24] Ricerca e piattaforme sono due filtri che si sommano: una card resta
+// se passa entrambi. Tutte e due passano da qui e da applySearch.
+const libraryFiltered = () => !!searchQuery || platformFilter.size > 0;
+
 const applySectionSearch = () => {
   for (const { container, card, sub } of SEARCH_SECTIONS) {
     const c = document.getElementById(container);
     if (!c) continue;
     let visible = 0;
     c.querySelectorAll(card).forEach(el => {
-      const hit = !searchQuery || !!searchHit(el.dataset.title, el.dataset.genres, el.dataset.tags);
+      const hit = (!searchQuery || !!searchHit(el.dataset.title, el.dataset.genres, el.dataset.tags)) && platformHit(el.dataset.title);
       el.classList.toggle('search-hidden', !hit);
       if (hit) visible++;
     });
-    c.hidden = !!searchQuery && visible === 0;
+    c.hidden = libraryFiltered() && visible === 0;
     const subEl = sub && c.querySelector(sub);
     if (subEl) {
       // Il testo originale si conserva sull'elemento: la sezione viene
       // ricostruita a ogni render, quindi non resta mai una copia vecchia.
       if (subEl.dataset.full === undefined) subEl.dataset.full = subEl.textContent;
-      subEl.textContent = searchQuery ? `${visible} di ${subEl.dataset.full}` : subEl.dataset.full;
+      subEl.textContent = libraryFiltered() ? `${visible} di ${subEl.dataset.full}` : subEl.dataset.full;
     }
   }
   const recs = document.getElementById('recommendationsContainer');
@@ -2481,7 +2697,7 @@ const applySearch = () => {
   const info = document.getElementById('searchResultsInfo');
   if (!info) return;
   applySectionSearch();
-  if (!searchQuery) {
+  if (!libraryFiltered()) {
     document.querySelectorAll('.show-card, .show-row').forEach(c => c.classList.remove('search-hidden'));
     document.querySelectorAll('.category').forEach(cat => cat.style.display = '');
     info.hidden = true;
@@ -2492,16 +2708,19 @@ const applySearch = () => {
     const cards = catEl.querySelectorAll('.show-card, .show-row');
     let catVisible = 0;
     cards.forEach(card => {
-      const titleEl = card.querySelector('.show-title');
-      const hit = searchHit(titleEl ? titleEl.textContent : '', card.dataset.genres, card.dataset.tags);
+      const title = card.dataset.title ?? card.querySelector('.show-title')?.textContent ?? '';
+      const found = searchQuery ? searchHit(title, card.dataset.genres, card.dataset.tags) : 'all';
+      const hit = !!found && platformHit(title);
       card.classList.toggle('search-hidden', !hit);
       if (hit) catVisible++;
-      if (hit === 'genre') byGenre++;
+      if (hit && found === 'genre') byGenre++;
     });
     totalVisible += catVisible;
     catEl.style.display = catVisible === 0 ? 'none' : '';
   });
-  info.hidden = false;
+  // Solo piattaforme: il conto lo da' gia' la riga delle piattaforme.
+  info.hidden = !searchQuery;
+  if (!searchQuery) return;
   // Va detto quante arrivano dal genere: altrimenti cercando "thriller" e
   // vedendo comparire serie senza quella parola nel titolo sembra un errore.
   const genreNote = byGenre ? ` <span class="search-genre-note">(${byGenre} per genere)</span>` : '';
@@ -4128,7 +4347,7 @@ const buildShowsTable = (cat, catIdx, legendTitles) => {
   const arrow = (k) => sortState.key === k ? (sortState.dir === 1 ? ' ▲' : ' ▼') : '';
   const headCells = TABLE_COLS.map(c => `<th data-sort="${c.key}" class="${sortState.key === c.key ? 'sorted' : ''}">${c.label}${arrow(c.key)}</th>`).join('');
   const bulkHeadCell = bulkMode ? `<th style="width:36px"></th>` : '';
-  const bodyRows = rows.map((r, pos) => `<tr class="show-row" data-show-idx="${r.i}" data-genres="${escapeHtml((showDetailsCache.get(r.show.title)?.genre_names || []).join('|').toLowerCase())}">
+  const bodyRows = rows.map((r, pos) => `<tr class="show-row" data-show-idx="${r.i}" data-title="${escapeHtml(r.show.title)}" data-genres="${escapeHtml((showDetailsCache.get(r.show.title)?.genre_names || []).join('|').toLowerCase())}"${r.tags.length ? ` data-tags="${escapeHtml(r.tags.join('|').toLowerCase())}"` : ''}>
     ${bulkMode ? `<td><input type="checkbox" class="bulk-row-checkbox" name="bulk-select" data-title="${escapeHtml(r.show.title)}" ${selectedShows.has(r.show.title) ? 'checked' : ''}></td>` : ''}
     <td class="col-idx">${legendTitles.has(r.show.title) ? '<i class="fas fa-crown legend-crown" aria-hidden="true"></i> ' : ''}${pos + 1}</td>
     <td class="show-title">${escapeHtml(r.show.title)}${r.tags.length ? `<div class="show-tags-inline">${r.tags.map(t => `<span class="show-tag">${escapeHtml(t)}</span>`).join('')}</div>` : ''}</td>
@@ -4865,6 +5084,7 @@ const doRender = async () => {
   // [2] calendario uscite (con quel che è già in cache)
   renderUpcoming();
   renderListFilters(); // [2] filtri vista lista (genere/anno/voto)
+  renderPlatformBar(); // [v24] filtro per piattaforma, con i conteggi aggiornati
 
   const legendShows = [];
   const legendTitles = new Set();
@@ -6156,6 +6376,49 @@ const viewingsOf = (v) => Math.max(1, Math.ceil(v ?? 1));
 // Fasce dello spettro: <=4, 5, 6, 7, 8, 9, 10. Un 7,9 e' un 7: si legge come "da sette".
 const ratingBand = (v) => (v < 5 ? 0 : Math.min(6, Math.floor(v) - 4));
 
+// [v24] La libreria raccolta per serie, non per copia. Una serie e' la stessa
+// se ha lo stesso ID TMDB, oppure (senza ID) lo stesso titolo a meno delle
+// maiuscole. Per ogni serie: le sue copie, la prima vista, la prima in corso,
+// i titoli con cui compare e l'unione dei tag. byCategory tiene le copie per
+// categoria (una sola per serie dentro la stessa categoria), per le righe
+// della tabella Categorie.
+const librarySeries = ({ includeFuture = true, includeWatching = true } = {}) => {
+  const idByTitle = new Map();
+  for (const cat of data) for (const show of cat.shows) {
+    if (show.tmdbId) idByTitle.set(String(show.title).trim().toLowerCase(), show.tmdbId);
+  }
+  const keyOf = (show) => {
+    const t = String(show.title).trim().toLowerCase();
+    const id = show.tmdbId || idByTitle.get(t);
+    return id ? `tmdb:${id}` : `t:${t}`;
+  };
+  const byKey = new Map();
+  const byCategory = [];
+  for (const cat of data) {
+    const catType = categoryTypeOf(cat);
+    if (!includeFuture && catType === 'future') continue;
+    if (!includeWatching && catType === 'watching') continue;
+    const inCat = new Set();
+    const copies = [];
+    for (const show of cat.shows) {
+      const key = keyOf(show);
+      if (inCat.has(key)) continue;
+      inCat.add(key);
+      const copy = { show, cat, catType, state: libraryStateOf(show, catType) };
+      copies.push(copy);
+      let e = byKey.get(key);
+      if (!e) { e = { key, copies: [], first: copy, seen: null, watching: null, titles: [], tags: new Set() }; byKey.set(key, e); }
+      e.copies.push(copy);
+      if (copy.state === 'seen' && !e.seen) e.seen = copy;
+      if (copy.state === 'watching' && !e.watching) e.watching = copy;
+      if (!e.titles.includes(show.title)) e.titles.push(show.title);
+      (show.tags || []).forEach(t => e.tags.add(t));
+    }
+    byCategory.push({ cat, catType, copies });
+  }
+  return { items: [...byKey.values()], byCategory };
+};
+
 const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}) => {
   const st = {
     shows: 0, seen: 0, watching: 0, todo: 0, missingDetails: 0,
@@ -6166,6 +6429,9 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
     // sul poster ma non sono "viste" (badge "Da vedere"). Spiega lo scarto
     // fra l'ultimo numerino della libreria e "Serie viste".
     todoInNumbered: [],
+    // [v24] Serie gia' viste che sono di nuovo in "Sto guardando": contano sia
+    // fra le viste sia fra quelle in corso (watching), una volta sola in shows.
+    rewatching: [],
     categories: [], rewatched: [], inProgress: [],
     genres: new Map(), networks: new Map(), decades: new Map(), tags: new Map(),
     tmdbStatus: { ended: 0, returning: 0, canceled: 0, other: 0 },
@@ -6176,7 +6442,6 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
     // libreria: e' l'orbita del Nucleo.
     orbit: [],
   };
-  const seenTitles = new Set();
   const startedTitles = {}, finishedTitles = {};
   const bump = (map, key, rating, title) => {
     const e = map.get(key) || { count: 0, ratingSum: 0, rated: 0, titles: [] };
@@ -6187,91 +6452,119 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
   };
   const push = (obj, key, value) => { (obj[key] = obj[key] || []).push(value); };
 
-  for (const cat of data) {
-    const catType = categoryTypeOf(cat);
-    if (!includeFuture && catType === 'future') continue;
-    if (!includeWatching && catType === 'watching') continue;
+  // [v24] Una serie puo' stare in piu' categorie: Dexter vista quattro volte in
+  // "Serial killer" e di nuovo in "Sto guardando" per il quinto giro. Fino alla
+  // v23 contava solo la PRIMA copia incontrata: con "Sto guardando" acceso
+  // Dexter era "in corso" e usciva dalle serie viste (149), spento tornava vista
+  // (150), e le sue quattro visioni sparivano dal tempo totale. Ora le copie si
+  // raccolgono prima per serie e lo stato si decide guardandole tutte: vista se
+  // almeno una copia lo dice, e se in piu' sta in "Sto guardando" e' un rewatch
+  // in corso. Cosi' accendere un filtro non puo' mai togliere una serie vista.
+  // La serie e' la stessa anche con due titoli scritti diversi ("Dexter
+  // resurrection" e "Dexter: Resurrection"): conta l'ID TMDB.
+  const series = librarySeries({ includeFuture, includeWatching });
+  for (const { cat, catType, copies } of series.byCategory) {
     const catAgg = { name: cat.name, type: catType, shows: 0, seen: 0, views: 0, ratingSum: 0, rated: 0 };
-
-    for (const show of cat.shows) {
-      // Una serie ripetuta in due categorie si conta una volta sola.
-      if (seenTitles.has(show.title)) continue;
-      seenTitles.add(show.title);
-      st.shows++; catAgg.shows++;
-
-      const d = showDetailsCache.get(show.title) || null;
-      if (!d) st.missingDetails++;
-      const runtime = d?.episode_run_time?.[0] || 42;
-      const episodes = d?.number_of_episodes || 0;
-      const state = libraryStateOf(show, catType);
+    for (const { show, state } of copies) {
+      catAgg.shows++;
+      if (state === 'seen') { catAgg.seen++; catAgg.views += viewingsOf(viewsOf(show) ?? 1); }
       const rating = ratingOf(show.title)?.average;
-      let showMin = 0;
-      let showViews = null;
+      if (typeof rating === 'number') { catAgg.ratingSum += rating; catAgg.rated++; }
+    }
+    if (catAgg.shows) st.categories.push(catAgg);
+  }
 
-      if (state === 'seen') {
-        st.seen++; catAgg.seen++;
-        const v = viewsOf(show) ?? 1;
-        showViews = v;
-        st.totalViews += v;
-        // [v19] Serie viste e visioni: due serie viste tre volte sono 2 e 6.
-        const n = viewingsOf(v);
-        st.viewings += n; catAgg.views += n;
-        if (n > 1) { st.rewatchViews += n - 1; st.rewatchedShows++; }
-        const unique = episodes * Math.min(v, 1);
-        const rewatch = episodes * Math.max(0, v - 1);
-        st.uniqueEpisodes += unique; st.rewatchEpisodes += rewatch;
-        st.seenMin += unique * runtime; st.rewatchMin += rewatch * runtime;
-        showMin = (unique + rewatch) * runtime;
-        st.seasonsSeen += Math.round((d?.number_of_seasons || show.seasons_count || 0) * Math.min(v, 1));
-        if (v > 1) st.rewatched.push({ title: show.title, views: v, cat: cat.name });
-        const group = TMDB_STATUS_GROUP[d?.status] || (d ? 'other' : null);
-        if (group) st.tmdbStatus[group]++;
-        if (group === 'returning') st.awaitingSeason++;
-      } else if (state === 'watching') {
-        st.watching++;
-        const prog = computeEpisodeProgress(show.title);
-        const watched = prog?.watched || 0;
-        const total = prog?.total || episodes;
+  for (const e of series.items) {
+    st.shows++;
+    // La copia che da' titolo, categoria e numero di visioni: quella vista,
+    // altrimenti quella in corso, altrimenti la prima.
+    const main = e.seen || e.watching || e.first;
+    const title = main.show.title;
+    const titles = e.titles;
+    const d = titles.map(t => showDetailsCache.get(t)).find(Boolean) || null;
+    if (!d) st.missingDetails++;
+    const runtime = d?.episode_run_time?.[0] || 42;
+    const episodes = d?.number_of_episodes || 0;
+    const ratingTitle = [title, ...titles].find(t => ratingOf(t)) || title;
+    const rating = ratingOf(ratingTitle)?.average;
+    let showMin = 0;
+    let showViews = null;
+
+    if (e.seen) {
+      const show = e.seen.show;
+      st.seen++;
+      const v = viewsOf(show) ?? 1;
+      showViews = v;
+      st.totalViews += v;
+      // [v19] Serie viste e visioni: due serie viste tre volte sono 2 e 6.
+      const n = viewingsOf(v);
+      st.viewings += n;
+      if (n > 1) { st.rewatchViews += n - 1; st.rewatchedShows++; }
+      const unique = episodes * Math.min(v, 1);
+      const rewatch = episodes * Math.max(0, v - 1);
+      st.uniqueEpisodes += unique; st.rewatchEpisodes += rewatch;
+      st.seenMin += unique * runtime; st.rewatchMin += rewatch * runtime;
+      showMin = (unique + rewatch) * runtime;
+      st.seasonsSeen += Math.round((d?.number_of_seasons || show.seasons_count || 0) * Math.min(v, 1));
+      if (v > 1) st.rewatched.push({ title, views: v, cat: e.seen.cat.name });
+      const group = TMDB_STATUS_GROUP[d?.status] || (d ? 'other' : null);
+      if (group) st.tmdbStatus[group]++;
+      if (group === 'returning') st.awaitingSeason++;
+    }
+    if (e.watching) {
+      // Gli episodi spuntati stanno sotto il titolo della copia in corso.
+      const wTitle = e.watching.show.title;
+      const prog = computeEpisodeProgress(wTitle);
+      const watched = prog?.watched || 0;
+      const total = prog?.total || episodes;
+      st.watching++;
+      if (e.seen) {
+        // Gia' fra le viste: rewatch o stagione nuova, in entrambi i casi gli
+        // episodi spuntati sono tempo in piu' sopra le visioni gia' contate.
+        st.rewatching.push(wTitle);
+        st.rewatchEpisodes += watched;
+        st.rewatchMin += watched * runtime;
+      } else {
         st.uniqueEpisodes += watched;
         st.seenMin += watched * runtime;
-        showMin = watched * runtime;
-        const left = Math.max(0, total - watched) * runtime;
-        st.remainingMin += left;
-        st.inProgress.push({ title: show.title, watched, total, pct: total ? Math.round((watched / total) * 100) : 0, leftMin: left, eta: etaLabel(paceOf(show.title)) });
-      } else {
-        st.todo++;
-        st.backlogMin += episodes * runtime;
-        if (catType === 'custom') st.todoInNumbered.push(show.title);
       }
+      showMin += watched * runtime;
+      const left = Math.max(0, total - watched) * runtime;
+      st.remainingMin += left;
+      st.inProgress.push({ title: wTitle, watched, total, pct: total ? Math.round((watched / total) * 100) : 0, leftMin: left, eta: etaLabel(paceOf(wTitle)), rewatch: !!e.seen });
+    }
+    if (!e.seen && !e.watching) {
+      st.todo++;
+      st.backlogMin += episodes * runtime;
+      if (e.copies.some(c => c.catType === 'custom')) st.todoInNumbered.push(title);
+    }
 
-      if (state !== 'todo') {
-        st.orbit.push({ title: show.title, cat: cat.name, min: showMin, rating: typeof rating === 'number' ? rating : null, live: state === 'watching', views: showViews });
-        if (d?.next_episode_to_air) st.withNewEpisodes++;
-        (d?.genre_names || []).forEach(g => bump(st.genres, g, rating, show.title));
-        String(d?.networks || '').split(', ').filter(n => n && n !== 'N/A').forEach(n => bump(st.networks, n, rating, show.title));
-        const year = parseInt(String(d?.first_air_date || '').slice(0, 4), 10);
-        if (year > 1900) bump(st.decades, Math.floor(year / 10) * 10, rating, show.title);
-      }
-      (show.tags || []).forEach(t => bump(st.tags, t, rating, show.title));
+    if (e.seen || e.watching) {
+      st.orbit.push({ title, cat: main.cat.name, min: showMin, rating: typeof rating === 'number' ? rating : null, live: !!e.watching, views: showViews });
+      if (d?.next_episode_to_air) st.withNewEpisodes++;
+      (d?.genre_names || []).forEach(g => bump(st.genres, g, rating, title));
+      String(d?.networks || '').split(', ').filter(n => n && n !== 'N/A').forEach(n => bump(st.networks, n, rating, title));
+      const year = parseInt(String(d?.first_air_date || '').slice(0, 4), 10);
+      if (year > 1900) bump(st.decades, Math.floor(year / 10) * 10, rating, title);
+    }
+    e.tags.forEach(t => bump(st.tags, t, rating, title));
 
-      if (typeof rating === 'number') {
-        catAgg.ratingSum += rating; catAgg.rated++;
-        const r = ratingOf(show.title);
-        const tmdb = parseFloat(d?.vote_average);
-        st.rated.push({ title: show.title, avg: rating, cat: cat.name, entry: r, tmdb: Number.isFinite(tmdb) && tmdb > 0 ? tmdb : null });
-      }
-      for (const [season, v] of seasonRatingEntries(show.title)) st.seasonRated.push({ title: show.title, season, avg: v.average, entry: v });
-
-      const w = watchData[show.title];
-      if (w?.startedAt) { const m = w.startedAt.slice(0, 7); st.startedByMonth[m] = (st.startedByMonth[m] || 0) + 1; push(startedTitles, m, show.title); }
-      if (w?.finishedAt) { const m = w.finishedAt.slice(0, 7); st.finishedByMonth[m] = (st.finishedByMonth[m] || 0) + 1; push(finishedTitles, m, show.title); }
+    if (typeof rating === 'number') {
+      const r = ratingOf(ratingTitle);
+      const tmdb = parseFloat(d?.vote_average);
+      st.rated.push({ title: ratingTitle, avg: rating, cat: main.cat.name, entry: r, tmdb: Number.isFinite(tmdb) && tmdb > 0 ? tmdb : null });
+    }
+    for (const t of titles) {
+      for (const [season, v] of seasonRatingEntries(t)) st.seasonRated.push({ title: t, season, avg: v.average, entry: v });
+      const w = watchData[t];
+      if (w?.startedAt) { const m = w.startedAt.slice(0, 7); st.startedByMonth[m] = (st.startedByMonth[m] || 0) + 1; push(startedTitles, m, t); }
+      if (w?.finishedAt) { const m = w.finishedAt.slice(0, 7); st.finishedByMonth[m] = (st.finishedByMonth[m] || 0) + 1; push(finishedTitles, m, t); }
       const sum = computeWatchSummary(w);
       if (sum?.type === 'done') {
         const days = Math.max(1, sum.days);
-        st.finished.push({ title: show.title, days, episodes, perDay: episodes ? episodes / days : null });
+        st.finished.push({ title: t, days, episodes, perDay: episodes ? episodes / days : null });
       }
     }
-    if (catAgg.shows) st.categories.push(catAgg);
   }
 
   // ---- derivati sui voti ----
@@ -6702,8 +6995,12 @@ const renderStatisticsBody = (st, { unit = STATS_UNITS[0] } = {}) => {
   const toWatch = st.backlogMin + st.remainingMin;
   const everything = st.seenMin + st.rewatchMin + toWatch;
   const totalEpisodes = st.uniqueEpisodes + st.rewatchEpisodes;
+  // [v24] Le serie gia' viste e di nuovo in "Sto guardando" restano fra le
+  // viste e sono anche in corso: la parentesi dice quante, cosi' i numeri
+  // tornano (viste + in corso mai finite + da vedere = libreria).
+  const rw = st.rewatching;
   const kpis = `<div class="stx-kpis">
-    ${statsKpi('Serie viste', fmtInt(st.seen), `su ${fmtInt(st.shows)} in libreria, ${fmtInt(st.watching)} in corso e ${fmtInt(st.todo)} da vedere`,
+    ${statsKpi('Serie viste', fmtInt(st.seen), `su ${fmtInt(st.shows)} in libreria, ${fmtInt(st.watching)} in corso${rw.length ? ` (${fmtInt(rw.length)} già vist${rw.length === 1 ? 'a' : 'e'})` : ''} e ${fmtInt(st.todo)} da vedere`,
       { meter: st.shows ? st.seen / st.shows : 0, meterLabel: `${fmtInt(st.seen)} viste su ${fmtInt(st.shows)}` })}
     ${statsKpi('Visioni totali', fmtInt(st.viewings), st.rewatchViews ? `di cui ${fmtInt(st.rewatchViews)} rewatch su ${fmtInt(st.rewatchedShows)} serie rivist${st.rewatchedShows === 1 ? 'a' : 'e'}` : 'nessun rewatch',
       { meter: st.viewings ? st.rewatchViews / st.viewings : 0, meterLabel: `Quota di rewatch: ${fmtInt(st.viewings ? (st.rewatchViews / st.viewings) * 100 : 0)}%`, tier: 'stx-meter-gold' })}
@@ -6741,7 +7038,7 @@ const renderStatisticsBody = (st, { unit = STATS_UNITS[0] } = {}) => {
   const inProgress = st.inProgress.length ? `<ul class="stx-progress-list">${st.inProgress.map(p => `
       <li>
         <button type="button" class="stx-list-main" data-title="${escapeHtml(p.title)}"><span class="stx-list-title">${escapeHtml(p.title)}</span>
-        <span class="stx-list-sub">${fmtInt(p.watched)} di ${fmtInt(p.total)} episodi, ${fmtHours(p.leftMin)} alla fine</span>
+        <span class="stx-list-sub">${p.rewatch ? 'Già vista, ' : ''}${fmtInt(p.watched)} di ${fmtInt(p.total)} episodi, ${fmtHours(p.leftMin)} alla fine</span>
         ${p.eta ? `<span class="stx-list-sub stx-eta">${escapeHtml(p.eta)}</span>` : ''}</button>
         <span class="stx-progress-pct">${fmtInt(p.pct)}%</span>
         <span class="stx-mini-track"><span class="stx-mini-fill" style="width:${p.pct}%"></span></span>
@@ -6833,9 +7130,10 @@ const renderStatisticsBody = (st, { unit = STATS_UNITS[0] } = {}) => {
     <div class="stx-grid">
       ${statsPlate('Stato', `${statsStack([
         { label: 'Viste', value: st.seen, display: fmtInt(st.seen), cls: 'stx-seg-seen' },
-        { label: 'In corso', value: st.watching, display: fmtInt(st.watching), cls: 'stx-seg-left' },
+        { label: 'In corso', value: st.watching - rw.length, display: fmtInt(st.watching - rw.length), cls: 'stx-seg-left' },
         { label: 'Da vedere', value: st.todo, display: fmtInt(st.todo), cls: 'stx-seg-todo' },
       ], 'Serie viste, in corso e da vedere')}
+      ${rw.length ? `<p class="stx-note">${rw.map(t => `<button type="button" class="stx-note-link" data-title="${escapeHtml(t)}">${escapeHtml(t)}</button>`).join(rw.length === 2 ? ' e ' : ', ')} ${rw.length === 1 ? 'è già fra le viste ed è' : 'sono già fra le viste e sono'} di nuovo in "Sto guardando": in questa barra contano fra le viste.</p>` : ''}
       ${st.todoInNumbered.length ? `<p class="stx-note">Hanno il numerino sul poster ma <b>visioni a 0</b>, quindi non contano fra le viste: ${st.todoInNumbered.map(t => `<button type="button" class="stx-note-link" data-title="${escapeHtml(t)}">${escapeHtml(t)}</button>`).join(', ')}. Se le hai viste, metti 1 nelle visioni.</p>` : ''}`)}
       ${statsPlate('Le serie che hai visto, su TMDB', `${statsStack([
         { label: 'Concluse', value: st.tmdbStatus.ended, display: fmtInt(st.tmdbStatus.ended), cls: 'stx-seg-seen' },
