@@ -16,9 +16,10 @@ Libreria e gestore di serie TV. App web statica (PWA), senza build: si apre
 - Tempo di visione, diario di visione, avanzamento episodio per episodio con checklist per stagione; dalla v23 ogni spunta ha la sua data
 - **Tipo di categoria** scelto dal pulsante sull'intestazione (in corso, lista d'attesa, in futuro, serie viste): rinominare una categoria non ne cambia più il comportamento
 - **Dati orfani**: voti e diario di serie tolte dalla libreria, da riaggiungere o cancellare (menu ⋮)
-- **Statistiche** ("Osservatorio", v22): in apertura il **Nucleo**, un anello con il tempo (visto, rewatch, resta, lista d'attesa) e attorno un raggio per ogni serie vista o in corso, lungo quanto il tempo che ci hai passato e colorato col voto; il centro legge la serie o il pezzo d'anello indicato (mouse, tocco, frecce da tastiera), un clic apre la scheda, l'unità passa da ore a giorni a settimane. Poi serie viste e visioni totali con i rewatch (2 serie viste 3 volte = 2 serie, 6 visioni), episodi e stagioni, spettro dei voti a colonne che mostrano le serie di quella fascia, impronta a cinque assi con sopra la serie su cui passi, dispersione tuo voto / voto TMDB, generi, reti, decenni e tag che si aprono sulle serie, diario degli ultimi 12 mesi con cursore, stato su TMDB, categorie
+- **Statistiche** ("Osservatorio", v22; dalla v24 una serie in più categorie conta una volta e una serie vista che è di nuovo in "Sto guardando" resta fra le viste): in apertura il **Nucleo**, un anello con il tempo (visto, rewatch, resta, lista d'attesa) e attorno un raggio per ogni serie vista o in corso, lungo quanto il tempo che ci hai passato e colorato col voto; il centro legge la serie o il pezzo d'anello indicato (mouse, tocco, frecce da tastiera), un clic apre la scheda, l'unità passa da ore a giorni a settimane. Poi serie viste e visioni totali con i rewatch (2 serie viste 3 volte = 2 serie, 6 visioni), episodi e stagioni, spettro dei voti a colonne che mostrano le serie di quella fascia, impronta a cinque assi con sopra la serie su cui passi, dispersione tuo voto / voto TMDB, generi, reti, decenni e tag che si aprono sulle serie, diario degli ultimi 12 mesi con cursore, stato su TMDB, categorie
 - **Account**: da ospite i dati restano su questo dispositivo; con l'accesso (anonimo o Google) la libreria si sincronizza
 - **Ricerca unificata**: un solo campo filtra la libreria e, da 3 caratteri, propone sotto le serie TMDB che non hai ancora
+- **Filtro per piattaforma** (v24): sotto la ricerca una riga con Netflix, Disney+, Prime Video, Paramount+, HBO Max e NOW (più Apple TV, RaiPlay e Crunchyroll quando almeno una serie ci si trova), ognuna con logo e numero di serie. Toccandone una o più resta la libreria divisa per categorie con le sole serie in abbonamento su quelle piattaforme in Italia; si somma alla ricerca. Dati JustWatch via TMDB
 - **Tag** liberi per serie, con filtro nella vista lista e ricerca
 - **Confronto** fianco a fianco di due serie (stagioni, episodi, voti, avanzamento, rete)
 - **Esportazione ICS** delle prossime uscite, da importare in qualsiasi calendario
@@ -375,6 +376,31 @@ libreria sparirebbe del tutto. Firestore e l'autenticazione restano fuori dalla
 cache. Se cambi la versione dell'SDK (`FIREBASE_SDK_VERSION` dentro `app.js`)
 l'URL nuovo viene salvato da solo; il vecchio sparisce al successivo `VERSION`.
 
+**Piattaforme (v24).** Arrivano con i dettagli (`watch/providers` dentro
+`append_to_response`, nessuna richiesta in più) e si salvano come
+`details.platforms`, l'elenco delle chiavi di `PLATFORMS`: `[]` vuol dire "in
+Italia non è in abbonamento da nessuna parte", un campo assente vuol dire "non
+ancora scaricato" (le voci salvate prima della v24 sono stale per
+`isDetailsStale()` e si riscaricano una volta, in coda alle altre). Contano
+abbonamento, gratis e gratis con pubblicità (`PLATFORM_OFFERS`), non noleggio e
+acquisto. Il riconoscimento è per nome, con le regex di `PLATFORMS`: JustWatch ha
+un ID per ogni variante e li cambia ai rebrand; un canale dentro Prime Video
+conta per la piattaforma del canale. I loghi sono quelli di TMDB, salvati in
+`tvtracker-platform-logos`. Il filtro (`platformFilter`) passa dallo stesso punto
+della ricerca: una card resta se `searchHit()` e `platformHit()` sono veri
+insieme, e lo stesso vale per le sezioni di `SEARCH_SECTIONS`. Non si salva,
+come la ricerca. JustWatch chiede di essere citato dove si usano i suoi dati:
+la nota sotto la riga lo fa sempre.
+
+**Statistiche: una serie, molte copie (v24).** `computeStatistics()` non conta
+più le copie una per una: `librarySeries()` le raccoglie per serie (ID TMDB,
+oppure titolo senza maiuscole) e lo stato si decide guardandole tutte. Vista se
+almeno una copia lo è; se in più sta in "Sto guardando" è in `rewatching` e
+conta anche fra quelle in corso, con gli episodi spuntati come tempo di rewatch.
+Così `viste + (in corso − rewatching) + da vedere = libreria`, e nessun filtro
+può far crescere le serie viste spegnendosi. La tabella Categorie resta per
+copia: Dexter in due categorie compare in tutte e due le righe.
+
 **Tipo di categoria (v23).** Si legge solo con `categoryTypeOf(cat)`, e con le
 due scorciatoie `isWatchingCat(cat)` e `isNumberedCat(cat)`. Un tipo scelto
 dall'utente (`cat.typeChosen`) non viene ricalcolato da `ensureSchema()`; senza
@@ -460,7 +486,7 @@ npm install
 npm test
 ```
 
-`tests/run.js` esegue 480 controlli in ventinove gruppi: ambito dei dati per
+`tests/run.js` esegue 516 controlli in trentuno gruppi: ambito dei dati per
 identita', guardie di sincronizzazione, autenticazione, regole Firestore,
 ricerca unificata, design system (nessun colore scritto a mano fuori da
 `:root`, famiglie informazione/consigli neutre, nessun testo dorato con alpha,
@@ -475,7 +501,10 @@ Nucleo, le frecce da tastiera, il cambio di unita', lo spettro e i generi che
 si aprono sulle serie e l'impronta che mostra la serie in classifica; dalla
 v23 il tipo di categoria scelto, la data delle spunte, ritmo e serie ferme, i
 dati orfani con Annulla, il calendario esatto e stimato, il Rewind e ognuna
-delle nove schede della Vetrina. Il service worker viene eseguito in
+delle nove schede della Vetrina; dalla v24 le serie viste uguali con e senza
+"Sto guardando", le copie con titoli diversi e stesso ID, i nomi JustWatch
+riconosciuti, i chip che filtrano per categorie, la somma con la ricerca e
+"Mostra tutte". Il service worker viene eseguito in
 una sandbox `vm` con `caches` e `fetch` finti: si verifica cosa finisce in cache
 e cosa arriva offline, non solo che il codice contenga certe righe. Il gruppo 12
 apre il sito con una cache dei dettagli di due giorni prima e controlla che

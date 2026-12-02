@@ -242,7 +242,7 @@ check('la libreria di partenza e\' versionata (.gitignore)',
   'senza l\'eccezione il file non viene pubblicato e il Reset da ospite non trova nulla');
 check('.gitignore presente', fs.existsSync(path.join(ROOT, '.gitignore')));
 check('package.json presente', fs.existsSync(path.join(ROOT, 'package.json')));
-check('VERSION del service worker incrementata', /const VERSION = 'v23'/.test(sw));
+check('VERSION del service worker incrementata', /const VERSION = 'v24'/.test(sw));
 // [v16] Caricando dall'interfaccia web di GitHub le cartelle si perdono: run.js
 // e index.js erano finiti alla radice e npm test non partiva piu'.
 check('i test stanno in tests/', fs.existsSync(path.join(ROOT, 'tests/run.js')) && !fs.existsSync(path.join(ROOT, 'run.js')));
@@ -637,6 +637,35 @@ group('9g. v23: libreria, font in locale, Vetrina (struttura)');
   check('i dati orfani si possono riprendere (Annulla)', /const forgetOrphans = [\s\S]{0,600}return async \(\) =>/.test(appJs));
 }
 
+// ============================================================
+group('9h. v24: piattaforme e serie in piu\' categorie (struttura)');
+// ============================================================
+{
+  check('le piattaforme arrivano con i dettagli, senza richieste in piu\'',
+    /append_to_response=credits,videos,watch\/providers/.test(appJs)
+    && /platforms: platformsFromProviders\(details\['watch\/providers'\]\?\.results\?\.IT\)/.test(appJs));
+  check('contano solo abbonamento e gratis, non noleggio e acquisto',
+    /const PLATFORM_OFFERS = \['flatrate', 'free', 'ads'\];/.test(appJs));
+  check('le sei piattaforme richieste ci sono tutte, sempre in vista',
+    ['Netflix', 'Disney\\+', 'Prime Video', 'Paramount\\+', 'HBO Max', 'NOW'].every(n => new RegExp(`label: '${n}',\\s+match:[^\\n]*\\}`).test(appJs))
+    && (appJs.match(/extra: true \}/g) || []).length === 3);
+  check('una voce senza piattaforme si riscarica una volta',
+    /if \(d && !Array\.isArray\(d\.platforms\)\) return true;/.test(appJs));
+  check('un cambio di piattaforme fa ridisegnare',
+    /d\.genre_ids, d\.platforms \|\| null,/.test(appJs));
+  check('ricerca e piattaforme passano dallo stesso filtro',
+    /const libraryFiltered = \(\) => !!searchQuery \|\| platformFilter\.size > 0;/.test(appJs)
+    && /&& platformHit\(el\.dataset\.title\)/.test(appJs) && /const hit = !!found && platformHit\(title\);/.test(appJs));
+  check('attribuzione JustWatch accanto al filtro', /Dati JustWatch/.test(appJs) && /dati JustWatch/.test(appJs));
+  check('la riga delle piattaforme sta nella pagina e sparisce in stampa',
+    /<div class="plat-bar" id="platformBar" hidden><\/div>/.test(html)
+    && /@media print \{ \.plat-bar \{ display: none !important; \} \}/.test(css));
+  check('sul telefono la riga scorre, con chip da 44px',
+    /\.plat-row \{\s*flex-wrap: nowrap; overflow-x: auto;/.test(css) && /@media \(pointer: coarse\) \{\s*\.plat-chip \{ min-height: 44px; \}/.test(css));
+  check('statistiche: le copie di una serie si raccolgono prima di contarle',
+    /const librarySeries = \(/.test(appJs) && /const series = librarySeries\(\{ includeFuture, includeWatching \}\);/.test(appJs)
+    && !/seenTitles/.test(appJs));
+}
 // ============================================================
 group('9e. Avvio e dati aggiornati (v17)');
 // ============================================================
@@ -1155,6 +1184,127 @@ if (!jsdomOk) {
   };
 
 
+  // [v24] Serie in piu' categorie e filtro per piattaforma.
+  const v24Test = async () => {
+    group('10d. v24 in jsdom (serie viste, piattaforme)');
+    const d7 = new JSDOM(html, { runScripts: 'outside-only', url: 'https://example.test/' });
+    const w7 = d7.window;
+    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+    w7.firebase = undefined;
+    let lastUrl = '';
+    w7.fetch = async () => ({ ok: false, status: 503, json: async () => ({}), text: async () => '' });
+    w7.matchMedia = () => ({ matches: false, addEventListener: () => {} });
+    w7.IntersectionObserver = function () { this.observe = () => {}; this.disconnect = () => {}; };
+    w7.requestAnimationFrame = (fn) => setTimeout(fn, 0);
+    // Dexter: vista quattro volte, di nuovo in corso, e anche fra le future.
+    // Resurrection: stessa serie (stesso ID TMDB) con due titoli diversi.
+    w7.localStorage.setItem('tvtracker:guest:data', JSON.stringify([
+      { name: 'Sto guardando', shows: [{ title: 'Dexter', tmdbId: 1 }, { title: 'Res a', tmdbId: 2 }, { title: 'Nuova', tmdbId: 3 }] },
+      { name: 'Crime', shows: [{ title: 'Dexter', tmdbId: 1, progress: '4' }, { title: 'Res: A', tmdbId: 2, progress: '2' }, { title: 'Sola', tmdbId: 4 }] },
+      { name: 'Da vedere in futuro', shows: [{ title: 'Dexter', tmdbId: 1, progress: '0' }, { title: 'Attesa', tmdbId: 5 }, { title: 'A mano' }] },
+    ]));
+    w7.localStorage.setItem('tvtracker:guest:watchdata', JSON.stringify({
+      Dexter: { watchedEpisodes: ['1x1', '1x2', '1x3'] },
+      'Res a': { watchedEpisodes: ['1x1'] },
+      Nuova: { watchedEpisodes: ['1x1', '1x2'] },
+    }));
+    const HOOK = `\n;window.__p = { data: () => data, showDetailsCache, computeStatistics, platformOfProvider, platformsFromProviders, isDetailsStale,
+      fetchShowDetails, renderPlatformBar, applySearch, render, platformFilter: () => platformFilter };`;
+    try { w7.eval(appJs + HOOK); }
+    catch (e) { check('app.js si carica per il test v24', false, e.message); return; }
+    await wait(200);
+    const t = w7.__p, doc = w7.document;
+    const det = (id, platforms) => ({ id, number_of_episodes: 10, number_of_seasons: 1, episode_run_time: [60], seasons: [{ season_number: 1, episode_count: 10 }],
+      genre_names: ['Crime'], networks: 'HBO', first_air_date: '2010-01-01', status: 'Ended', vote_average: '7.0', platforms });
+    t.showDetailsCache.set('Dexter', det(1, ['netflix', 'now']));
+    t.showDetailsCache.set('Res a', det(2, ['paramount']));
+    t.showDetailsCache.set('Res: A', det(2, ['paramount']));
+    t.showDetailsCache.set('Nuova', det(3, ['hbo']));
+    t.showDetailsCache.set('Sola', det(4, []));
+    t.showDetailsCache.set('Attesa', det(5, undefined));
+
+    // ---- serie viste ----
+    const on = t.computeStatistics();
+    const off = t.computeStatistics({ includeWatching: false });
+    check('serie viste uguali con e senza "Sto guardando"', on.seen === off.seen && on.seen === 3, `${on.seen} / ${off.seen}`);
+    check('visioni uguali con e senza "Sto guardando"', on.viewings === off.viewings && on.viewings === 7, `${on.viewings} / ${off.viewings}`);
+    check('una serie in tre categorie conta una volta, anche con due titoli', on.shows === 6, `libreria ${on.shows}`);
+    check('gia\' viste e di nuovo in corso: elencate a parte', on.rewatching.join() === 'Dexter,Res a' && on.watching === 3,
+      `${on.rewatching.join()} / in corso ${on.watching}`);
+    check('i conti tornano: viste + in corso mai finite + da vedere = libreria',
+      on.seen + (on.watching - on.rewatching.length) + on.todo === on.shows, `${on.seen}+${on.watching - on.rewatching.length}+${on.todo} vs ${on.shows}`);
+    check('il giro in corso di una serie vista e\' tempo di rewatch',
+      on.rewatchEpisodes - off.rewatchEpisodes === 4 && on.uniqueEpisodes - off.uniqueEpisodes === 2,
+      `rewatch +${on.rewatchEpisodes - off.rewatchEpisodes}, unici +${on.uniqueEpisodes - off.uniqueEpisodes}`);
+    check('la tabella Categorie conta Dexter anche in Crime', on.categories.find(c => c.name === 'Crime')?.seen === 3);
+
+    // ---- nomi delle piattaforme ----
+    const map = {
+      'Netflix': 'netflix', 'Netflix Standard with Ads': 'netflix', 'Amazon Prime Video': 'prime', 'Amazon Prime Video with Ads': 'prime',
+      'Amazon Video': null, 'Disney Plus': 'disney', 'Paramount Plus': 'paramount', 'Paramount+ Amazon Channel': 'paramount',
+      'HBO Max': 'hbo', 'Max': 'hbo', 'HBO Max Amazon Channel': 'hbo', 'Now TV': 'now', 'NOW': 'now', 'Apple TV Plus': 'apple',
+      'Rai Play': 'raiplay', 'Crunchyroll': 'crunchyroll', 'Sky Go': null, 'Timvision': null, 'Maxdome': null,
+    };
+    const wrong = Object.entries(map).filter(([n, k]) => t.platformOfProvider(n) !== k);
+    check('nomi JustWatch riconosciuti (varianti, canali, rebrand)', !wrong.length, wrong.map(([n]) => `${n} -> ${t.platformOfProvider(n)}`).join(', '));
+    const pv = (n) => ({ provider_name: n, logo_path: `/${n}.jpg` });
+    check('noleggio e acquisto non contano', JSON.stringify(t.platformsFromProviders({
+      flatrate: [pv('Netflix')], ads: [pv('Rai Play')], rent: [pv('Apple TV')], buy: [pv('Amazon Video'), pv('Disney Plus')] })) === '["netflix","raiplay"]');
+    check('nessuna offerta in Italia: lista vuota, non "non so"', JSON.stringify(t.platformsFromProviders(undefined)) === '[]');
+    check('una voce senza piattaforme e\' da riscaricare', t.isDetailsStale('Attesa') === true);
+
+    w7.fetch = async (url) => { lastUrl = String(url); return { ok: true, json: async () => ({ id: 9, name: 'Remota', seasons: [], genres: [],
+      'watch/providers': { results: { IT: { flatrate: [pv('Netflix'), pv('HBO Max')] }, US: { flatrate: [pv('Hulu')] } } } }) }; };
+    const fresh = await t.fetchShowDetails('Remota', 9, { force: true });
+    check('i dettagli chiedono anche le piattaforme', /append_to_response=[^&]*watch\/providers/.test(lastUrl), lastUrl);
+    check('...e salvano quelle italiane', JSON.stringify(fresh?.platforms) === '["netflix","hbo"]', JSON.stringify(fresh?.platforms));
+    t.showDetailsCache.delete('Remota');
+    w7.fetch = async () => ({ ok: false, status: 503, json: async () => ({}) });
+
+    // ---- riga dei filtri ----
+    await t.render();
+    await wait(50);
+    const bar = doc.getElementById('platformBar');
+    const chipKeys = [...bar.querySelectorAll('.plat-chip')].map(c => c.dataset.platform);
+    check('sei piattaforme sempre, le altre solo se servono', chipKeys.join() === 'netflix,disney,prime,paramount,hbo,now', chipKeys.join());
+    const count = (k) => bar.querySelector(`.plat-chip[data-platform="${k}"] .plat-count`)?.textContent.replace(/\D/g, '');
+    check('conteggio per serie, non per copia', count('netflix') === '1' && count('paramount') === '1', `${count('netflix')} / ${count('paramount')}`);
+    check('attribuzione JustWatch visibile', /JustWatch/.test(bar.querySelector('.plat-note')?.textContent || ''));
+    check('nota: i dati in arrivo', /Mancano ancora i dati di 1 serie/.test(bar.querySelector('.plat-note')?.textContent || ''), bar.querySelector('.plat-note')?.textContent);
+
+    const visible = () => [...doc.querySelectorAll('#categoriesContainer .show-card')]
+      .filter(c => !c.classList.contains('search-hidden') && c.closest('.category').style.display !== 'none').map(c => c.dataset.title);
+    const nf = bar.querySelector('.plat-chip[data-platform="netflix"]');
+    nf.focus(); nf.click();
+    await wait(20);
+    check('un chip filtra la libreria, sempre per categorie', visible().join() === 'Dexter,Dexter,Dexter', visible().join());
+    check('il chip premuto si vede premuto', doc.querySelector('#platformBar .plat-chip[data-platform="netflix"]')?.getAttribute('aria-pressed') === 'true');
+    check('...e tiene il fuoco', doc.activeElement?.dataset?.platform === 'netflix');
+    doc.querySelector('#platformBar .plat-chip[data-platform="hbo"]').click();
+    await wait(20);
+    check('piu\' chip: una qualsiasi delle piattaforme', visible().join() === 'Dexter,Nuova,Dexter,Dexter', visible().join());
+    check('categorie senza risultati nascoste', [...doc.querySelectorAll('#categoriesContainer .category')].filter(c => c.style.display === 'none').length === 0
+      && /2<\/b> serie su Netflix o HBO Max/.test(doc.querySelector('.plat-note').innerHTML), doc.querySelector('.plat-note').innerHTML);
+    const input = doc.getElementById('searchInput');
+    input.value = 'nuo'; input.dispatchEvent(new w7.Event('input'));
+    await wait(20);
+    check('ricerca e piattaforme si sommano', visible().join() === 'Nuova', visible().join());
+    input.value = ''; input.dispatchEvent(new w7.Event('input'));
+    await wait(20);
+    doc.querySelector('#platformBar .plat-clear').click();
+    await wait(20);
+    check('"Mostra tutte" toglie il filtro', t.platformFilter().size === 0 && visible().length === 9 && !doc.querySelector('#platformBar .plat-clear'), `${visible().length}`);
+    doc.querySelector('#platformBar .plat-chip[data-platform="disney"]').click();
+    await wait(20);
+    check('piattaforma senza serie: libreria vuota e frase chiara', visible().length === 0
+      && /Nessuna serie della libreria su Disney\+/.test(doc.querySelector('.plat-note').textContent));
+    doc.querySelector('#platformBar .plat-clear').click();
+    t.showDetailsCache.set('Sola', det(4, ['crunchyroll']));
+    t.renderPlatformBar();
+    check('una piattaforma in piu\' compare quando serve', !!doc.querySelector('#platformBar .plat-chip[data-platform="crunchyroll"]'));
+    d7.window.close();
+  };
+
   // [v23] Tipo di categoria, date delle spunte, ritmo, serie ferme, dati
   // orfani, Vetrina: sul codice vero, in jsdom.
   const v23Test = async () => {
@@ -1373,8 +1523,8 @@ if (!jsdomOk) {
       { name: 'Finite', shows: [{ title: 'Chiusa', tmdbId: 2, seasons_count: 1, poster: 'https://x/p2.jpg' }] },
     ];
     const cache = {
-      'In corso': { ts: old, data: { v: 2, id: 1, title: 'In corso', seasons: [{ season_number: 1, episode_count: 8 }], status: 'Returning Series', next_episode_to_air: null, genre_ids: [] } },
-      'Chiusa':   { ts: recent, data: { v: 2, id: 2, title: 'Chiusa', seasons: [{ season_number: 1, episode_count: 6 }], status: 'Ended', next_episode_to_air: null, genre_ids: [] } },
+      'In corso': { ts: old, data: { v: 2, id: 1, title: 'In corso', seasons: [{ season_number: 1, episode_count: 8 }], status: 'Returning Series', next_episode_to_air: null, genre_ids: [], platforms: [] } },
+      'Chiusa':   { ts: recent, data: { v: 2, id: 2, title: 'Chiusa', seasons: [{ season_number: 1, episode_count: 6 }], status: 'Ended', next_episode_to_air: null, genre_ids: [], platforms: [] } },
     };
     try {
       const { win, doc, asked } = await boot({
@@ -1412,7 +1562,7 @@ if (!jsdomOk) {
         'tvtracker-last-scope': 'u1',
         'tvtracker:u1:data': JSON.stringify(accLib),
         'tvtracker:u1:data-ts': '123',
-        'tvtracker-details-cache': JSON.stringify({ 'Serie account': { ts: Date.now(), data: { v: 2, id: 77, seasons: [], status: 'Ended', genre_ids: [] } } }),
+        'tvtracker-details-cache': JSON.stringify({ 'Serie account': { ts: Date.now(), data: { v: 2, id: 77, seasons: [], status: 'Ended', genre_ids: [], platforms: [] } } }),
       }, []);
       await wait(150);
       const titles = [...doc.querySelectorAll('.show-card')].map(c => c.dataset.title);
@@ -1456,7 +1606,7 @@ if (!jsdomOk) {
       ls.setItem('tvtracker:u9:ratings', '{}'); ls.setItem('tvtracker:u9:ratings-ts', '900');
       ls.setItem('tvtracker:u9:watchdata', JSON.stringify({ 'Serie X': { currentSeason: 1, currentEpisode: 1 } }));
       ls.setItem('tvtracker:u9:watchdata-ts', '500');
-      ls.setItem('tvtracker-details-cache', JSON.stringify({ 'Serie X': { ts: Date.now(), data: { v: 2, id: 9, seasons: [{ season_number: 1, episode_count: 10 }], status: 'Returning Series', genre_ids: [] } } }));
+      ls.setItem('tvtracker-details-cache', JSON.stringify({ 'Serie X': { ts: Date.now(), data: { v: 2, id: 9, seasons: [{ season_number: 1, episode_count: 10 }], status: 'Returning Series', genre_ids: [], platforms: [] } } }));
       win.eval(appJs);
       await wait(80);
       await authCbs[0]({ uid: 'u9', isAnonymous: false, displayName: 'T' });
@@ -1833,7 +1983,7 @@ if (!jsdomOk) {
     ]));
     ls.setItem('tvtracker:guest:watchdata', JSON.stringify({ 'Serie A': { watchedEpisodes: ['1x1', '1x2'] }, 'Serie B': { watchedEpisodes: ['1x1'] } }));
     ls.setItem('tvtracker:guest:ratings', JSON.stringify({ 'Serie A': { average: 9 } }));
-    const det = (id, ne, le) => ({ v: 2, id, seasons: [{ season_number: 1, episode_count: 8 }], status: 'Returning Series', genre_ids: [], next_episode_to_air: ne, last_episode_to_air: le });
+    const det = (id, ne, le) => ({ v: 2, id, seasons: [{ season_number: 1, episode_count: 8 }], status: 'Returning Series', genre_ids: [], platforms: [], next_episode_to_air: ne, last_episode_to_air: le });
     ls.setItem('tvtracker-details-cache', JSON.stringify({
       'Serie A': { ts: Date.now(), data: det(1, { air_date: today, season_number: 1, episode_number: 3, name: 'Tre' }, null) },
       'Serie B': { ts: Date.now(), data: det(2, null, { air_date: isoIn(-1), season_number: 1, episode_number: 2, name: 'Due' }) },
@@ -1953,6 +2103,7 @@ if (!jsdomOk) {
       .then(searchSectionsTest)
       .then(statsTest)
       .then(v23Test)
+      .then(v24Test)
       .then(seedRefreshTest)
       .then(serviceWorkerTest)
       .then(startupTest)
@@ -1962,7 +2113,7 @@ if (!jsdomOk) {
       .then(notifySwTest)
       .then(report, (e) => { check('test dinamici completati', false, e.message); report(); });
   }
-  return seedBootTest().then(seasonRatingTest).then(searchSectionsTest).then(statsTest).then(v23Test).then(seedRefreshTest).then(serviceWorkerTest).then(startupTest)
+  return seedBootTest().then(seasonRatingTest).then(searchSectionsTest).then(statsTest).then(v23Test).then(v24Test).then(seedRefreshTest).then(serviceWorkerTest).then(startupTest)
     .then(notifyEngineTest).then(notifyStateTest).then(notifyPageTest).then(notifySwTest)
     .then(report, (e) => { check('test dinamici completati', false, e.message); report(); });
 }

@@ -1,6 +1,13 @@
 // TVTRACKER — service worker
 // Va posizionato nella stessa cartella di index.html (la registrazione usa './sw.js')
 //
+// [v24] Filtro per piattaforma sotto la ricerca (Netflix, Disney+, Prime
+// Video, Paramount+, HBO Max, NOW, piu' Apple TV, RaiPlay e Crunchyroll quando
+// servono): dati JustWatch che arrivano con i dettagli TMDB. Statistiche: una
+// serie in piu' categorie (vista e di nuovo in "Sto guardando") resta fra le
+// viste qualunque filtro sia acceso. Cambiati app.js, styles.css, index.html,
+// termini.html.
+//
 // [v23] Vetrina (Rewind dell'anno con immagine da condividere, calendario,
 // linea del tempo, muro dei colori, costellazione degli attori, DNA dei gusti,
 // generi contro il pubblico, passaporto, indovina la serie); data di ogni
@@ -160,7 +167,7 @@
 // Ora l'HTML resta network-first (deve poter cambiare subito), mentre
 // styles.css e app.js passano dal ramo cache-first: si scaricano una volta sola
 // e cambiano solo quando cambia VERSION.
-const VERSION = 'v23';
+const VERSION = 'v24';
 const CACHE = `tvtracker-${VERSION}`;
 
 // [v18] Se notify-core.js manca (deploy incompleto) il worker deve comunque
