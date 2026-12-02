@@ -242,7 +242,7 @@ check('la libreria di partenza e\' versionata (.gitignore)',
   'senza l\'eccezione il file non viene pubblicato e il Reset da ospite non trova nulla');
 check('.gitignore presente', fs.existsSync(path.join(ROOT, '.gitignore')));
 check('package.json presente', fs.existsSync(path.join(ROOT, 'package.json')));
-check('VERSION del service worker incrementata', /const VERSION = 'v21'/.test(sw));
+check('VERSION del service worker incrementata', /const VERSION = 'v22'/.test(sw));
 // [v16] Caricando dall'interfaccia web di GitHub le cartelle si perdono: run.js
 // e index.js erano finiti alla radice e npm test non partiva piu'.
 check('i test stanno in tests/', fs.existsSync(path.join(ROOT, 'tests/run.js')) && !fs.existsSync(path.join(ROOT, 'run.js')));
@@ -553,6 +553,40 @@ group('9d. Statistiche (v16)');
 check('Prossime uscite scorre in orizzontale su telefono',
   /@media \(max-width: 768px\) \{[\s\S]*?\.upcoming-row \{[^}]*grid-auto-flow: column/.test(css));
 
+// ============================================================
+group('9d-bis. Statistiche: Osservatorio (v22)');
+// ============================================================
+{
+  const block = (name) => (appJs.match(new RegExp(`const ${name} = [\\s\\S]*?\\n\\};`)) || [''])[0];
+  const drawing = ['renderNucleus', 'renderRadar', 'renderScatter', 'renderDiary', 'statsKpi', 'statsBars', 'statsPillars', 'statsPlate', 'statsSection']
+    .map(block).join('\n');
+  check('i grafici sono SVG con attributi, senza layout inline',
+    drawing.length > 2000 && !/grid-template-columns|style="(?!(width|height|flex-grow):)/.test(drawing));
+  check('nessun colore scritto a mano nei grafici', !/(fill|stroke)="#|(fill|stroke)="rgb/.test(drawing),
+    'i colori dei grafici passano dalle classi stx- e quindi dai token');
+  check('il suggerimento a comparsa vive in <body>',
+    /const statsTip = [\s\S]{0,400}document\.body\.appendChild\(el\)/.test(appJs)
+    && /\.stx-tip \{[^}]*position: fixed/.test(css));
+  check('chiudendo le statistiche il suggerimento sparisce',
+    /modal\.remove = \(\) => \{ statsTip\.destroy\(\); removeModal\(\); \};/.test(appJs));
+  check("l'ingresso animato avviene una volta sola",
+    /class="stx-body is-entering"/.test(appJs) && /body\.classList\.remove\('is-entering'\)/.test(appJs)
+    && /\.is-entering \.stx-orbit-wrap \{/.test(css));
+  check('movimento ridotto: niente ingresso ne\' quadrante che ruota',
+    /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.stx-orbit-wrap[^}]*\.stx-bezel/.test(css));
+  check('il quadrante ruota su un <div> a se\', non dentro l\'SVG con il filtro',
+    /<div class="stx-bezel" aria-hidden="true"><\/div>/.test(appJs) && /\.stx-bezel \{[^}]*animation: stxSpin/.test(css));
+  check('il Nucleo si usa da tastiera (frecce e Invio)',
+    /class="stx-orbit-wrap" tabindex="0"/.test(appJs) && /e\.key === 'ArrowRight'/.test(appJs) && /e\.key === 'Enter'/.test(appJs));
+  check('su touch il primo tocco legge e il secondo apre',
+    (appJs.match(/lastPointer === 'touch' && /g) || []).length >= 2);
+  check('Unbounded caricato con i pesi sottili',
+    /family=Unbounded:wght@200\.\.900/.test(html));
+  check('fondo nero vero solo nelle statistiche', /--stx-void: #000000/.test(css)
+    && (css.match(/var\(--stx-void\)/g) || []).length >= 1 && !/body \{[^}]*--stx-void/.test(css));
+  check('testo degli SVG in rem, non in px', !/\.stx-(radar|sc)-[a-z]+ \{[^}]*font-size: \d+px/.test(css));
+}
+
 
 // ============================================================
 group('9e. Avvio e dati aggiornati (v17)');
@@ -775,8 +809,11 @@ if (!jsdomOk) {
     check('nessun anello sulla serie votata solo per stagione',
       !!cardOf('Solo stagioni') && !cardOf('Solo stagioni').querySelector('.rating-ring'));
     check('l\'anello c\'e\' sulla serie votata', !!cardOf('Serie lunga')?.querySelector('.rating-ring'));
+    // [v22] Dalla v21 sono tre <span class="sub-stat"> e non una stringa con i
+    // punti: il controllo segue il testo vero (spazi fra le misure compresi,
+    // senza i quali uno screen reader leggeva "3 serie1 categoria").
     check('il sottotitolo conta solo le serie davvero valutate',
-      /3 serie · 1 categoria · 1 valutate/.test(doc.getElementById('librarySubtitle')?.textContent || ''),
+      /^3 serie 1 categoria 1 valutata$/.test((doc.getElementById('librarySubtitle')?.textContent || '').replace(/\s+/g, ' ').trim()),
       doc.getElementById('librarySubtitle')?.textContent);
 
     const seasons3 = { seasons: [1, 2, 3].map(n => ({ season_number: n, name: `Stagione ${n}` })) };
@@ -1014,7 +1051,58 @@ if (!jsdomOk) {
     check('il filtro resta nella stessa modale e cambia stato',
       chip && chip.isConnected && chip.getAttribute('aria-pressed') === 'false');
     check('i titoli delle statistiche sono pulsanti', !!modal?.querySelector('button.stx-list-main[data-title]'));
+
+    // [v22] Osservatorio
+    const st2 = t.computeStatistics();
+    check('orbita: una voce per ogni serie vista o in corso', st2.orbit.length === 3
+      && st2.orbit.some(o => o.title === 'W' && o.live) && !st2.orbit.some(o => o.title === 'Z' || o.title === 'F'),
+      st2.orbit.map(o => o.title).join(','));
+    check('orbita: il tempo di ogni serie (rewatch compreso)',
+      st2.orbit.find(o => o.title === 'B')?.min === 1200 && st2.orbit.find(o => o.title === 'W')?.min === 180);
+    check('generi con i titoli dietro al conteggio',
+      (st2.genres.get('Dramma')?.titles || []).sort().join(',') === 'A,B,W');
+    check('spettro con i titoli per fascia', st2.distTitles[4].map(r => r.title).join() === 'A' && st2.distTitles[2].map(r => r.title).join() === 'B');
+    check('diario: i titoli finiti per mese', Array.isArray(st2.months[0].finishedTitles) && Array.isArray(st2.months[0].startedTitles));
+
+    const spikes = modal?.querySelectorAll('.stx-spikes .stx-spike[data-i]') || [];
+    check('il Nucleo disegna un raggio per serie', spikes.length === 3, `raggi: ${spikes.length}`);
+    check("l'anello del tempo ha i suoi pezzi", (modal?.querySelectorAll('.stx-tring .stx-tseg[data-seg]') || []).length >= 2);
+    const wrap = modal?.querySelector('.stx-orbit-wrap');
+    const readTitle = () => modal?.querySelector('[data-r="title"]');
+    wrap?.dispatchEvent(new w5.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    check('frecce sul Nucleo: il lettore mostra la serie', readTitle()?.textContent === 'W' && !readTitle()?.hidden,
+      readTitle()?.textContent);
+    check('...e la serie e\' accesa', !!modal?.querySelector('.stx-spikes .stx-spike.is-active')
+      && modal?.querySelector('.stx-orbit')?.classList.contains('has-spike'));
+    wrap?.dispatchEvent(new w5.FocusEvent('blur'));
+    check('uscendo dal Nucleo torna il totale', readTitle()?.hidden === true);
+    const unitBtn = modal?.querySelector('[data-unit]');
+    unitBtn?.click();
+    check("l'unita' del lettore cambia (ore, giorni, settimane)", unitBtn?.textContent === 'giorni');
+
+    const pillar = modal?.querySelector('.stx-pillar[data-drill="dist:4"]');
+    pillar?.click();
+    const drillBox = pillar?.closest('.stx-plate')?.querySelector('.stx-drill');
+    check('una colonna dello spettro apre le sue serie',
+      drillBox && !drillBox.hidden && [...drillBox.querySelectorAll('.stx-drill-chip[data-title]')].map(b => b.dataset.title).join() === 'A'
+      && pillar.getAttribute('aria-expanded') === 'true');
+    pillar?.click();
+    check('...e un secondo clic la richiude', drillBox?.hidden === true && pillar?.getAttribute('aria-expanded') === 'false');
+    check('le colonne vuote non si aprono', !!modal?.querySelector('.stx-pillar[disabled]'));
+    const genreRow = modal?.querySelector('.stx-bar-row[data-drill^="genre:"]');
+    genreRow?.click();
+    check('un genere apre le sue serie',
+      (genreRow?.closest('.stx-plate')?.querySelectorAll('.stx-drill-chip') || []).length === 3);
+
+    const ranked = modal?.querySelector('li[data-axes]');
+    ranked?.dispatchEvent(new w5.Event('focusin', { bubbles: true }));
+    check("l'impronta mostra la serie in classifica",
+      modal?.querySelector('.stx-radar-ghost')?.classList.contains('is-on')
+      && modal?.querySelector('[data-ghost-label]')?.textContent === ranked?.dataset.axesLabel);
+    check('indice delle sezioni', [...(modal?.querySelectorAll('.stx-index [data-goto]') || [])]
+      .filter(b => !b.hidden).every(b => modal.querySelector(`#stx-sec-${b.dataset.goto}`)));
     modal?.remove();
+    check('nessun suggerimento orfano dopo la chiusura', !doc.querySelector('.stx-tip'));
   };
 
   // [v16] La vetrina dell'ospite segue il file sul sito finche' l'ospite non

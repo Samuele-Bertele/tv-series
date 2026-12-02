@@ -13,7 +13,7 @@ Libreria e gestore di serie TV. App web statica (PWA), senza build: si apre
 - Calendario delle prossime uscite
 - **Notifiche personalizzate**, anche ad app chiusa (Android, app installata): episodi in uscita (debutti, ritorni e finali con un testo proprio, "sei in pari" o "ti mancano N episodi"), "L'hai visto?" con il pulsante per segnarlo, nuove stagioni e date di debutto, serie concluse o cancellate, episodi da recuperare, riepilogo della settimana, numero sull'icona dell'app. Si regolano da ⋮ > Notifiche, con anteprima dal vivo sulle tue serie
 - Tempo di visione, diario di visione, avanzamento episodio per episodio con checklist per stagione
-- **Statistiche**: serie viste e visioni totali con i rewatch (2 serie viste 3 volte = 2 serie, 6 visioni), tempo visto, rimasto e in lista d'attesa (rewatch a parte), stato delle serie su TMDB, distribuzione dei voti, confronto con TMDB, generi e reti con voto medio, decenni, diario mensile, categorie
+- **Statistiche** ("Osservatorio", v22): in apertura il **Nucleo**, un anello con il tempo (visto, rewatch, resta, lista d'attesa) e attorno un raggio per ogni serie vista o in corso, lungo quanto il tempo che ci hai passato e colorato col voto; il centro legge la serie o il pezzo d'anello indicato (mouse, tocco, frecce da tastiera), un clic apre la scheda, l'unità passa da ore a giorni a settimane. Poi serie viste e visioni totali con i rewatch (2 serie viste 3 volte = 2 serie, 6 visioni), episodi e stagioni, spettro dei voti a colonne che mostrano le serie di quella fascia, impronta a cinque assi con sopra la serie su cui passi, dispersione tuo voto / voto TMDB, generi, reti, decenni e tag che si aprono sulle serie, diario degli ultimi 12 mesi con cursore, stato su TMDB, categorie
 - **Account**: da ospite i dati restano su questo dispositivo; con l'accesso (anonimo o Google) la libreria si sincronizza
 - **Ricerca unificata**: un solo campo filtra la libreria e, da 3 caratteri, propone sotto le serie TMDB che non hai ancora
 - **Tag** liberi per serie, con filtro nella vista lista e ricerca
@@ -303,6 +303,32 @@ finita esattamente in quel modo — al click non si vedeva niente, perché
 `.top-bar { overflow: hidden }` la tagliava. Se ti serve un pannello, passa da
 `openFloatingMenu`, che lo monta in `<body>` con `position: fixed`.
 
+**Statistiche (v22).** Il calcolo sta tutto in `computeStatistics`, il disegno
+in `renderStatisticsBody` e nei suoi pezzi (`renderNucleus`, `renderRadar`,
+`renderScatter`, `renderDiary`, `statsPillars`...), i gestori in `wire*`.
+Quattro regole:
+
+- **Niente stile inline oltre ai dati.** Nei template delle statistiche
+  `style=""` porta solo `width`, `height` o `flex-grow` di una barra; le forme
+  sono SVG con attributi geometrici e i colori arrivano dalle classi `stx-`,
+  cioe' dai token. Un test lo controlla su tutti i pezzi di disegno.
+- **Il suggerimento a comparsa e' uno solo e vive in `<body>`** (`statsTip`,
+  `position: fixed`), per la stessa ragione dei menu: dentro la modale lo
+  taglierebbe lo scorrimento. Alla chiusura della modale sparisce.
+- **L'ingresso animato avviene una volta.** `.stx-body.is-entering` si toglie
+  dopo l'ingresso: un filtro o l'arrivo dei dati TMDB ridisegnano senza
+  rianimare. Il quadrante che ruota e' un `<div>` a parte (si muove sul
+  compositore, senza ridisegnare l'SVG che ha il filtro di sfocatura); con
+  `prefers-reduced-motion` non si muove nulla.
+- **Ogni numero che si apre ha i suoi titoli.** `computeStatistics` porta con
+  se' i titoli dietro ai conteggi (`orbit`, `genres/networks/decades/tags[...].titles`,
+  `distTitles`, `months[].finishedTitles`); il disegno li registra in
+  `st.ui.drill` e `toggleStatsDrill` li mostra come pulsanti `data-title`, che
+  aprono la scheda come ogni altro titolo delle statistiche.
+
+Il fondo nero vero (`--stx-void`) esiste solo nella modale delle statistiche:
+sugli OLED fa leggere i dati come luce. Il resto dell'app resta su `--bg`.
+
 **Voto per stagione.** Vive in `ratingsData[titolo].seasons = { "1": {...5 assi,
 average, savedAt}, ... }`, cioe' dentro uno store che esiste gia': backup,
 import e Firestore lo portano con se' senza modifiche. Tre regole:
@@ -406,7 +432,7 @@ npm install
 npm test
 ```
 
-`tests/run.js` esegue 386 controlli in ventitre gruppi: ambito dei dati per
+`tests/run.js` esegue 428 controlli in ventisette gruppi: ambito dei dati per
 identita', guardie di sincronizzazione, autenticazione, regole Firestore,
 ricerca unificata, design system (nessun colore scritto a mano fuori da
 `:root`, famiglie informazione/consigli neutre, nessun testo dorato con alpha,
@@ -416,7 +442,9 @@ conformita' legale, libreria di partenza, voto per stagione. In jsdom: un
 accesso partendo da una libreria ospite piu' recente, il primo avvio da ospite
 il flusso completo del voto per stagione (modale, selettore, salvataggi,
 render di una voce senza voto della serie, import in unione), la ricerca sulle
-sezioni fisse e la deduplica dei consigli. Il service worker viene eseguito in
+sezioni fisse e la deduplica dei consigli; nelle statistiche, i raggi del
+Nucleo, le frecce da tastiera, il cambio di unita', lo spettro e i generi che
+si aprono sulle serie e l'impronta che mostra la serie in classifica. Il service worker viene eseguito in
 una sandbox `vm` con `caches` e `fetch` finti: si verifica cosa finisce in cache
 e cosa arriva offline, non solo che il codice contenga certe righe. Il gruppo 12
 apre il sito con una cache dei dettagli di due giorni prima e controlla che

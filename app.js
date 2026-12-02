@@ -283,10 +283,12 @@ const stopLoading = () => { loadingCount = Math.max(0, loadingCount - 1); if (!l
 // ==================== BANNER OFFLINE ====================
 // [PERF] quando siamo offline evitiamo di lanciare fetch destinate a fallire:
 // usato più avanti da prefetchDetails.
+// [v22] Con l'attributo hidden, come dice index.html: lo style.display scritto
+// qui scavalcava hidden, e il test che lo controlla era rosso dalla v20.
 const updateOfflineBanner = () => {
   const banner = document.getElementById('offlineBanner');
   if (!banner) return;
-  banner.style.display = navigator.onLine ? 'none' : 'flex';
+  banner.hidden = navigator.onLine;
 };
 window.addEventListener('online', updateOfflineBanner);
 window.addEventListener('offline', updateOfflineBanner);
@@ -4598,7 +4600,10 @@ const updateLibrarySubtitle = () => {
     [cats, cats === 1 ? 'categoria' : 'categorie'],
   ];
   if (rated) parts.push([rated, rated === 1 ? 'valutata' : 'valutate']);
-  el.innerHTML = parts.map(([n, label]) => `<span class="sub-stat"><b>${n.toLocaleString('it-IT')}</b> ${label}</span>`).join('');
+  // [v22] Separate da uno spazio: senza, il testo letto da uno screen reader
+  // (e il textContent) era "3 serie1 categoria1 valutata". Fra elementi flex e
+  // grid lo spazio non occupa posto, quindi a schermo non cambia nulla.
+  el.innerHTML = parts.map(([n, label]) => `<span class="sub-stat"><b>${n.toLocaleString('it-IT')}</b> ${label}</span>`).join(' ');
 };
 
 let lastRenderedDay = '';
@@ -5839,6 +5844,23 @@ const openRandomRating = async () => {
 //     dal bordo.
 // Il calcolo (computeStatistics) e' separato dal disegno, cosi' i test lo
 // verificano senza passare dall'HTML.
+//
+// [v22] "Osservatorio": stesso calcolo, disegno e interazione nuovi.
+//   - In apertura il Nucleo: un anello col tempo (visto, rewatch, resta, lista
+//     d'attesa) e attorno un raggio per ogni serie vista o in corso, lungo
+//     quanto il tempo che ci hai passato e colorato col tuo voto. Il centro e'
+//     il lettore: passando (o toccando, o scorrendo con le frecce) su un raggio
+//     mostra quella serie; un clic apre la scheda.
+//   - Voti: spettro a colonne cliccabili (mostra le serie di quella fascia),
+//     impronta a cinque assi su cui si sovrappone la serie su cui passi.
+//   - Tu e il pubblico: dispersione voto tuo / voto TMDB, la diagonale e' "la
+//     pensiamo uguale".
+//   - Generi, reti, decenni, tag e mesi del diario si aprono sulle serie che
+//     contengono.
+//   - Il calcolo resta in computeStatistics; aggiunge solo i titoli dietro a
+//     ogni conteggio (orbit, titles, distTitles, finishedTitles...).
+//   - Niente stile inline oltre a larghezze e altezze delle barre: le forme
+//     sono SVG con attributi, il resto passa da styles.css.
 
 const STATS_CAT_ICON = { watching: 'fa-play', future: 'fa-hourglass-half', todo: 'fa-bookmark', custom: 'fa-folder' };
 
@@ -5869,6 +5891,9 @@ const monthKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
 // sono mai meno delle serie viste e il totale resta un numero intero.
 const viewingsOf = (v) => Math.max(1, Math.ceil(v ?? 1));
 
+// Fasce dello spettro: <=4, 5, 6, 7, 8, 9, 10. Un 7,9 e' un 7: si legge come "da sette".
+const ratingBand = (v) => (v < 5 ? 0 : Math.min(6, Math.floor(v) - 4));
+
 const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}) => {
   const st = {
     shows: 0, seen: 0, watching: 0, todo: 0, missingDetails: 0,
@@ -5885,14 +5910,20 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
     awaitingSeason: 0, withNewEpisodes: 0,
     rated: [], seasonRated: [],
     finished: [], startedByMonth: {}, finishedByMonth: {},
+    // [v22] Un elemento per ogni serie vista o in corso, nell'ordine della
+    // libreria: e' l'orbita del Nucleo.
+    orbit: [],
   };
   const seenTitles = new Set();
-  const bump = (map, key, rating) => {
-    const e = map.get(key) || { count: 0, ratingSum: 0, rated: 0 };
+  const startedTitles = {}, finishedTitles = {};
+  const bump = (map, key, rating, title) => {
+    const e = map.get(key) || { count: 0, ratingSum: 0, rated: 0, titles: [] };
     e.count++;
     if (typeof rating === 'number') { e.ratingSum += rating; e.rated++; }
+    if (title) e.titles.push(title);
     map.set(key, e);
   };
+  const push = (obj, key, value) => { (obj[key] = obj[key] || []).push(value); };
 
   for (const cat of data) {
     const catType = categoryType(cat.name);
@@ -5912,10 +5943,13 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
       const episodes = d?.number_of_episodes || 0;
       const state = libraryStateOf(show, catType);
       const rating = ratingOf(show.title)?.average;
+      let showMin = 0;
+      let showViews = null;
 
       if (state === 'seen') {
         st.seen++; catAgg.seen++;
         const v = viewsOf(show) ?? 1;
+        showViews = v;
         st.totalViews += v;
         // [v19] Serie viste e visioni: due serie viste tre volte sono 2 e 6.
         const n = viewingsOf(v);
@@ -5925,6 +5959,7 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
         const rewatch = episodes * Math.max(0, v - 1);
         st.uniqueEpisodes += unique; st.rewatchEpisodes += rewatch;
         st.seenMin += unique * runtime; st.rewatchMin += rewatch * runtime;
+        showMin = (unique + rewatch) * runtime;
         st.seasonsSeen += Math.round((d?.number_of_seasons || show.seasons_count || 0) * Math.min(v, 1));
         if (v > 1) st.rewatched.push({ title: show.title, views: v, cat: cat.name });
         const group = TMDB_STATUS_GROUP[d?.status] || (d ? 'other' : null);
@@ -5937,6 +5972,7 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
         const total = prog?.total || episodes;
         st.uniqueEpisodes += watched;
         st.seenMin += watched * runtime;
+        showMin = watched * runtime;
         const left = Math.max(0, total - watched) * runtime;
         st.remainingMin += left;
         st.inProgress.push({ title: show.title, watched, total, pct: total ? Math.round((watched / total) * 100) : 0, leftMin: left });
@@ -5947,13 +5983,14 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
       }
 
       if (state !== 'todo') {
+        st.orbit.push({ title: show.title, cat: cat.name, min: showMin, rating: typeof rating === 'number' ? rating : null, live: state === 'watching', views: showViews });
         if (d?.next_episode_to_air) st.withNewEpisodes++;
-        (d?.genre_names || []).forEach(g => bump(st.genres, g, rating));
-        String(d?.networks || '').split(', ').filter(n => n && n !== 'N/A').forEach(n => bump(st.networks, n, rating));
+        (d?.genre_names || []).forEach(g => bump(st.genres, g, rating, show.title));
+        String(d?.networks || '').split(', ').filter(n => n && n !== 'N/A').forEach(n => bump(st.networks, n, rating, show.title));
         const year = parseInt(String(d?.first_air_date || '').slice(0, 4), 10);
-        if (year > 1900) bump(st.decades, Math.floor(year / 10) * 10, rating);
+        if (year > 1900) bump(st.decades, Math.floor(year / 10) * 10, rating, show.title);
       }
-      (show.tags || []).forEach(t => bump(st.tags, t));
+      (show.tags || []).forEach(t => bump(st.tags, t, rating, show.title));
 
       if (typeof rating === 'number') {
         catAgg.ratingSum += rating; catAgg.rated++;
@@ -5961,11 +5998,11 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
         const tmdb = parseFloat(d?.vote_average);
         st.rated.push({ title: show.title, avg: rating, cat: cat.name, entry: r, tmdb: Number.isFinite(tmdb) && tmdb > 0 ? tmdb : null });
       }
-      for (const [season, v] of seasonRatingEntries(show.title)) st.seasonRated.push({ title: show.title, season, avg: v.average });
+      for (const [season, v] of seasonRatingEntries(show.title)) st.seasonRated.push({ title: show.title, season, avg: v.average, entry: v });
 
       const w = watchData[show.title];
-      if (w?.startedAt) { const m = w.startedAt.slice(0, 7); st.startedByMonth[m] = (st.startedByMonth[m] || 0) + 1; }
-      if (w?.finishedAt) { const m = w.finishedAt.slice(0, 7); st.finishedByMonth[m] = (st.finishedByMonth[m] || 0) + 1; }
+      if (w?.startedAt) { const m = w.startedAt.slice(0, 7); st.startedByMonth[m] = (st.startedByMonth[m] || 0) + 1; push(startedTitles, m, show.title); }
+      if (w?.finishedAt) { const m = w.finishedAt.slice(0, 7); st.finishedByMonth[m] = (st.finishedByMonth[m] || 0) + 1; push(finishedTitles, m, show.title); }
       const sum = computeWatchSummary(w);
       if (sum?.type === 'done') {
         const days = Math.max(1, sum.days);
@@ -5981,9 +6018,9 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
   st.ratingMedian = vals.length
     ? (vals.length % 2 ? vals[(vals.length - 1) / 2] : (vals[vals.length / 2 - 1] + vals[vals.length / 2]) / 2)
     : null;
-  // Fasce: <=4, 5, 6, 7, 8, 9, 10. Un 7,9 e' un 7: si legge come "da sette".
   st.distribution = [0, 0, 0, 0, 0, 0, 0];
-  for (const v of vals) st.distribution[v < 5 ? 0 : Math.min(6, Math.floor(v) - 4)]++;
+  st.distTitles = st.distribution.map(() => []);
+  for (const r of st.rated) { const b = ratingBand(r.avg); st.distribution[b]++; st.distTitles[b].push(r); }
   st.axes = RATING_CATS.map(c => {
     const withAxis = st.rated.filter(r => typeof r.entry?.[c.key] === 'number');
     return { ...c, avg: withAxis.length ? withAxis.reduce((a, r) => a + r.entry[c.key], 0) / withAxis.length : null };
@@ -5997,6 +6034,7 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
     meanDiff: vsTmdb.length ? vsTmdb.reduce((a, r) => a + r.diff, 0) / vsTmdb.length : null,
     above: [...vsTmdb].filter(r => r.diff > 0).sort((a, b) => b.diff - a.diff).slice(0, 3),
     below: [...vsTmdb].filter(r => r.diff < 0).sort((a, b) => a.diff - b.diff).slice(0, 3),
+    all: vsTmdb,
   };
   st.seasonRated.sort((a, b) => b.avg - a.avg);
 
@@ -6016,6 +6054,8 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
       long: d.toLocaleString('it-IT', { month: 'long', year: 'numeric' }),
       finished: st.finishedByMonth[key] || 0,
       started: st.startedByMonth[key] || 0,
+      finishedTitles: finishedTitles[key] || [],
+      startedTitles: startedTitles[key] || [],
     });
   }
   return st;
@@ -6023,60 +6063,126 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
 
 // ---------- pezzi di disegno ----------
 const STATS_TIER_CLASS = { good: 'stx-good', mid: 'stx-mid', bad: 'stx-bad', awful: 'stx-awful' };
-const statsTier = (v) => STATS_TIER_CLASS[ratingTier(v)];
+const statsTier = (v) => (typeof v === 'number' ? STATS_TIER_CLASS[ratingTier(v)] : 'stx-none');
+// Voti con la virgola, come il resto dei numeri delle statistiche.
+const fmtVote = (v) => fmtDec(v, 1);
+const statsPill = (v, title = '') => `<span class="stx-pill ${statsTier(v)}"${title ? ` title="${escapeHtml(title)}"` : ''}>${fmtVote(v)}</span>`;
+const STATS_EMPTY = '<p class="stx-empty">Nessun dato ancora.</p>';
 
-const statsCard = (id, icon, title, body, { wide = false, sub = '' } = {}) => `
-  <section class="stx-card${wide ? ' stx-wide' : ''}" aria-labelledby="stx-${id}">
-    <h3 class="stx-card-title" id="stx-${id}"><i class="fas ${icon}" aria-hidden="true"></i>${title}${sub ? `<span class="stx-card-sub">${sub}</span>` : ''}</h3>
+// Unita' del lettore centrale: il tempo si legge meglio in giorni o settimane
+// quando le ore sono migliaia.
+const STATS_UNITS = [
+  { key: 'h', label: 'ore', per: 60 },
+  { key: 'd', label: 'giorni', per: 1440 },
+  { key: 'w', label: 'settimane', per: 10080 },
+];
+const fmtSpan = (min, unit) => {
+  const v = min / unit.per;
+  return v >= 100 ? fmtInt(v) : fmtDec(v, v < 10 ? 1 : 0);
+};
+
+// ---- geometria SVG (angolo 0 in alto, senso orario) ----
+const polarXY = (cx, cy, r, a) => [cx + r * Math.sin(a), cy - r * Math.cos(a)];
+const round1 = (n) => Math.round(n * 10) / 10;
+const arcPath = (cx, cy, r, a0, a1) => {
+  // Un arco da 360 gradi ha inizio e fine coincidenti e non si disegna:
+  // si spezza in due meta'.
+  if (a1 - a0 >= Math.PI * 2 - 1e-4) return `${arcPath(cx, cy, r, a0, a0 + Math.PI)}${arcPath(cx, cy, r, a0 + Math.PI, a0 + Math.PI * 2 - 1e-4).replace(/^M[^A]+/, '')}`;
+  const [x0, y0] = polarXY(cx, cy, r, a0);
+  const [x1, y1] = polarXY(cx, cy, r, a1);
+  return `M${round1(x0)} ${round1(y0)}A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${round1(x1)} ${round1(y1)}`;
+};
+// Curva monotona (Fritsch-Carlson): passa per i punti senza scendere sotto lo
+// zero fra un mese e l'altro, come farebbe una Catmull-Rom.
+const smoothPath = (pts) => {
+  const n = pts.length;
+  if (n < 2) return '';
+  const dx = [], m = [];
+  for (let i = 0; i < n - 1; i++) { dx[i] = pts[i + 1][0] - pts[i][0]; m[i] = (pts[i + 1][1] - pts[i][1]) / dx[i]; }
+  const t = [m[0]];
+  for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
+  t[n - 1] = m[n - 2];
+  for (let i = 0; i < n - 1; i++) {
+    if (m[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
+    const a = t[i] / m[i], b = t[i + 1] / m[i], s = a * a + b * b;
+    if (s > 9) { const k = 3 / Math.sqrt(s); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
+  }
+  let d = `M${round1(pts[0][0])} ${round1(pts[0][1])}`;
+  for (let i = 0; i < n - 1; i++) {
+    const h = dx[i] / 3;
+    d += `C${round1(pts[i][0] + h)} ${round1(pts[i][1] + t[i] * h)} ${round1(pts[i + 1][0] - h)} ${round1(pts[i + 1][1] - t[i + 1] * h)} ${round1(pts[i + 1][0])} ${round1(pts[i + 1][1])}`;
+  }
+  return d;
+};
+
+// ---- contenitori ----
+const statsSection = (id, title, body, { sub = '', quiet = false } = {}) => `
+  <section class="stx-section" id="stx-sec-${id}" aria-labelledby="stx-h-${id}">
+    <div class="stx-section-head${quiet ? ' sr-only' : ''}">
+      <h3 class="stx-section-title" id="stx-h-${id}">${title}</h3>
+      ${sub ? `<p class="stx-section-sub">${sub}</p>` : ''}
+    </div>
     ${body}
   </section>`;
 
-const statsKpi = (label, value, sub = '', accent = false) => `
-  <div class="stx-kpi${accent ? ' stx-kpi-accent' : ''}">
+const statsPlate = (title, body, { sub = '', wide = false, drill = false } = {}) => `
+  <div class="stx-plate${wide ? ' stx-wide' : ''}">
+    ${title ? `<h4 class="stx-plate-title">${title}${sub ? `<span class="stx-plate-sub">${sub}</span>` : ''}</h4>` : ''}
+    ${body}
+    ${drill ? '<div class="stx-drill" hidden></div>' : ''}
+  </div>`;
+
+// Lettura con il numero grande, l'etichetta sopra e, se c'e', un indicatore
+// che dice "quanto" di quel numero (quota, media su 10...).
+const statsKpi = (label, value, sub = '', { meter = null, meterLabel = '', tier = '' } = {}) => `
+  <div class="stx-kpi">
     <span class="stx-kpi-label">${label}</span>
     <span class="stx-kpi-value">${value}</span>
     ${sub ? `<span class="stx-kpi-sub">${sub}</span>` : ''}
+    ${meter != null ? `<span class="stx-meter${tier ? ` ${tier}` : ''}" role="img" aria-label="${escapeHtml(meterLabel)}" title="${escapeHtml(meterLabel)}"><span class="stx-meter-fill" style="width:${Math.max(0, Math.min(100, meter * 100))}%"></span></span>` : ''}
   </div>`;
 
-// Barre orizzontali: etichetta, traccia, valore, eventuale voto medio.
-const statsBars = (rows, { showRating = false } = {}) => {
-  if (!rows.length) return '<p class="stx-empty">Nessun dato ancora.</p>';
+// Barre orizzontali cliccabili: ognuna apre le serie che conta.
+const statsBars = (rows, drillKey) => {
+  if (!rows.length) return STATS_EMPTY;
   const max = Math.max(...rows.map(r => r.value), 1);
-  return `<div class="stx-bars">${rows.map(r => `
-    <div class="stx-bar-row">
-      <span class="stx-bar-label" title="${escapeHtml(r.label)}">${escapeHtml(r.label)}</span>
+  return `<div class="stx-bars">${rows.map((r, i) => `
+    <button type="button" class="stx-bar-row" data-drill="${drillKey}:${i}" aria-expanded="false"
+      aria-label="${escapeHtml(`${r.label}: ${r.value} serie${r.rating != null ? `, voto medio ${fmtVote(r.rating)}` : ''}. Mostra le serie`)}">
+      <span class="stx-bar-label">${escapeHtml(r.label)}</span>
       <span class="stx-bar-track"><span class="stx-bar-fill" style="width:${(r.value / max) * 100}%"></span></span>
-      <span class="stx-bar-value">${r.display ?? fmtInt(r.value)}</span>
-      ${showRating ? (r.rating != null ? `<span class="stx-pill ${statsTier(r.rating)}" title="Voto medio">${r.rating.toFixed(1)}</span>` : '<span class="stx-pill stx-pill-empty">—</span>') : ''}
-    </div>`).join('')}</div>`;
+      <span class="stx-bar-value">${fmtInt(r.value)}</span>
+      ${r.rating != null ? statsPill(r.rating, 'Voto medio') : '<span class="stx-pill stx-pill-empty">—</span>'}
+    </button>`).join('')}</div>`;
 };
 
-// Colonne verticali (distribuzione dei voti, decenni, mesi).
-const statsColumns = (cols, label) => {
+// Colonne luminose (spettro dei voti, decenni). Una colonna vuota non si apre.
+const statsPillars = (cols, label) => {
   const max = Math.max(...cols.map(c => c.value), 1);
-  return `<div class="stx-cols" role="img" aria-label="${escapeHtml(label)}">${cols.map(c => `
-    <div class="stx-col" title="${escapeHtml(c.title || `${c.label}: ${c.value}`)}">
-      <span class="stx-col-value">${c.value || ''}</span>
-      <span class="stx-col-track"><span class="stx-col-fill${c.cls ? ` ${c.cls}` : ''}" style="height:${(c.value / max) * 100}%"></span></span>
-      <span class="stx-col-label">${escapeHtml(c.label)}</span>
-    </div>`).join('')}</div>`;
+  return `<div class="stx-pillars" role="group" aria-label="${escapeHtml(label)}">${cols.map(c => `
+    <button type="button" class="stx-pillar${c.cls ? ` ${c.cls}` : ''}" ${c.value ? `data-drill="${c.drill}" aria-expanded="false"` : 'disabled'} aria-label="${escapeHtml(c.aria)}">
+      <span class="stx-pillar-value">${c.value ? fmtInt(c.value) : ''}</span>
+      <span class="stx-pillar-track"><span class="stx-pillar-fill" style="height:${(c.value / max) * 100}%"></span></span>
+      <span class="stx-pillar-label">${escapeHtml(c.label)}</span>
+    </button>`).join('')}</div>`;
 };
 
 // Barra impilata con legenda. `parts`: { label, value, display, cls }.
 const statsStack = (parts, label) => {
   const total = parts.reduce((a, p) => a + p.value, 0);
-  if (!total) return '<p class="stx-empty">Nessun dato ancora.</p>';
+  if (!total) return STATS_EMPTY;
   return `<div class="stx-stack" role="img" aria-label="${escapeHtml(label)}">${parts.filter(p => p.value > 0)
     .map(p => `<span class="stx-stack-seg ${p.cls}" style="flex-grow:${p.value}" title="${escapeHtml(p.label)}: ${p.display}"></span>`).join('')}</div>
     <ul class="stx-legend">${parts.map(p => `<li><span class="stx-dot ${p.cls}" aria-hidden="true"></span>${escapeHtml(p.label)}<b>${p.display}</b></li>`).join('')}</ul>`;
 };
 
 // Elenco di serie: ogni titolo apre la scheda dei dettagli sopra le statistiche.
+// `axes` (i cinque voti) fa comparire la serie sull'impronta quando ci passi.
 const statsList = (items, { ordered = true } = {}) => {
-  if (!items.length) return '<p class="stx-empty">Nessun dato ancora.</p>';
+  if (!items.length) return STATS_EMPTY;
   const tag = ordered ? 'ol' : 'ul';
   return `<${tag} class="stx-list">${items.map((it, i) => `
-    <li class="stx-list-item">
+    <li class="stx-list-item"${it.axes ? ` data-axes="${it.axes.join(',')}" data-axes-label="${escapeHtml(it.axesLabel || it.title)}"` : ''}>
       ${ordered ? `<span class="stx-rank">${i + 1}</span>` : ''}
       <button type="button" class="stx-list-main" data-title="${escapeHtml(it.title)}">
         <span class="stx-list-title">${escapeHtml(it.title)}</span>
@@ -6085,141 +6191,706 @@ const statsList = (items, { ordered = true } = {}) => {
       ${it.value ?? ''}
     </li>`).join('')}</${tag}>`;
 };
+const axesOf = (entry) => {
+  if (!entry) return null;
+  const v = RATING_CATS.map(c => entry[c.key]);
+  return v.every(x => typeof x === 'number') ? v : null;
+};
 
-const renderStatisticsBody = (st) => {
-  const hoursSeen = st.seenMin + st.rewatchMin;
+// ---- il Nucleo ----
+const NUCLEUS = { c: 300, guide: 112, ring: 146, catR: 168, orbit0: 178, orbitMax: 280 };
+
+const timeSegments = (st) => [
+  { key: 'seen', label: 'Visto', min: st.seenMin, cls: 'stx-seg-seen' },
+  { key: 'rewatch', label: 'Rewatch', min: st.rewatchMin, cls: 'stx-seg-rewatch' },
+  { key: 'left', label: 'Resta sulle serie in corso', min: st.remainingMin, cls: 'stx-seg-left' },
+  { key: 'todo', label: "Lista d'attesa", min: st.backlogMin, cls: 'stx-seg-todo' },
+];
+
+const layoutRing = (segs) => {
+  const total = segs.reduce((s, x) => s + x.min, 0);
+  const live = segs.filter(s => s.min > 0).length;
+  const gap = live > 1 ? 0.04 : 0;
+  const avail = Math.PI * 2 - gap * live;
+  let a = gap / 2;
+  return segs.map(s => {
+    if (!(s.min > 0) || !total) return { ...s, a0: null, a1: null, pct: 0 };
+    const span = (avail * s.min) / total;
+    const out = { ...s, a0: a, a1: a + span, pct: s.min / total };
+    a += span + gap;
+    return out;
+  });
+};
+
+// Raggi raggruppati per categoria, nell'ordine della libreria; dentro una
+// categoria dal piu' lungo al piu' corto. La lunghezza segue la radice del
+// tempo: una serie da 200 ore non schiaccia a zero un film-evento da 2.
+const layoutOrbit = (orbit) => {
+  const groups = [];
+  for (const o of orbit) {
+    let g = groups[groups.length - 1];
+    if (!g || g.cat !== o.cat) { g = { cat: o.cat, items: [] }; groups.push(g); }
+    g.items.push(o);
+  }
+  groups.forEach(g => g.items.sort((a, b) => b.min - a.min || a.title.localeCompare(b.title)));
+  const n = orbit.length;
+  const gap = groups.length > 1 ? Math.min(0.07, (Math.PI * 2 * 0.22) / groups.length) : 0;
+  const step = n ? (Math.PI * 2 - gap * groups.length) / n : 0;
+  const maxMin = Math.max(1, ...orbit.map(o => o.min));
+  const span = NUCLEUS.orbitMax - NUCLEUS.orbit0 - 6;
+  const spikes = [], arcs = [];
+  let a = gap / 2;
+  groups.forEach((g, gi) => {
+    const start = a;
+    for (const o of g.items) {
+      spikes.push({ ...o, a: a + step / 2, len: 6 + Math.sqrt(o.min / maxMin) * span, group: gi });
+      a += step;
+    }
+    arcs.push({ cat: g.cat, a0: start, a1: a, count: g.items.length, min: g.items.reduce((s, o) => s + o.min, 0) });
+    a += gap;
+  });
+  return { spikes, arcs, step };
+};
+
+const renderNucleus = (st, unit) => {
+  const { c } = NUCLEUS;
+  const orbit = layoutOrbit(st.orbit);
+  const ring = layoutRing(timeSegments(st));
+  const total = st.seenMin + st.rewatchMin;
+  const spikeLine = (s, i, withData) => {
+    const [x0, y0] = polarXY(c, c, NUCLEUS.orbit0, s.a);
+    const [x1, y1] = polarXY(c, c, NUCLEUS.orbit0 + s.len, s.a);
+    return `<line class="stx-spike ${statsTier(s.rating)}"${withData ? ` data-i="${i}"` : ''} x1="${round1(x0)}" y1="${round1(y0)}" x2="${round1(x1)}" y2="${round1(y1)}"/>`;
+  };
+  const lines = (withData) => orbit.spikes.map((s, i) => spikeLine(s, i, withData)).join('');
+  const liveDots = orbit.spikes.map(s => {
+    if (!s.live) return '';
+    const [x, y] = polarXY(c, c, NUCLEUS.orbit0 + s.len + 7, s.a);
+    return `<circle class="stx-live-dot" cx="${round1(x)}" cy="${round1(y)}" r="3"/>`;
+  }).join('');
+  const catArcs = orbit.arcs.map((g, gi) => `<path class="stx-cat-arc" data-g="${gi}" d="${arcPath(c, c, NUCLEUS.catR, g.a0 + 0.006, Math.max(g.a0 + 0.012, g.a1 - 0.006))}"/>`).join('');
+  const segs = (withData) => ring.map((s, i) => (s.a0 == null ? ''
+    : `<path class="stx-tseg ${s.cls}"${withData ? ` data-seg="${i}"` : ''} d="${arcPath(c, c, NUCLEUS.ring, s.a0, s.a1)}"/>`)).join('');
+  const guides = [NUCLEUS.guide, NUCLEUS.orbitMax + 12].map(r => `<circle class="stx-guide" cx="${c}" cy="${c}" r="${r}"/>`).join('');
+  // Tacche del quadrante: una ogni 10 gradi, piu' lunghe ai quarti.
+  const ticks = Array.from({ length: 36 }, (_, k) => {
+    const a = (k * Math.PI) / 18;
+    const [x0, y0] = polarXY(c, c, NUCLEUS.guide - (k % 9 ? 4 : 9), a);
+    const [x1, y1] = polarXY(c, c, NUCLEUS.guide, a);
+    return `<line class="stx-tick" x1="${round1(x0)}" y1="${round1(y0)}" x2="${round1(x1)}" y2="${round1(y1)}"/>`;
+  }).join('');
+
+  st.ui.orbit = orbit;
+  st.ui.ring = ring;
+
+  return `
+  <div class="stx-nucleus" data-nucleus>
+    <div class="stx-bezel" aria-hidden="true"></div>
+    <div class="stx-orbit-wrap" tabindex="0" role="group" aria-roledescription="grafico"
+      aria-label="${escapeHtml(`Orbita di ${orbit.spikes.length} serie: ogni raggio è una serie, lungo quanto il tempo che ci hai passato e colorato secondo il tuo voto. Usa le frecce per scorrerle e Invio per aprire la scheda.`)}">
+      <svg class="stx-orbit" viewBox="0 0 600 600" aria-hidden="true" focusable="false">
+        <defs><filter id="stxBloom" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="5"/></filter></defs>
+        <g class="stx-guides">${guides}${ticks}</g>
+        <g class="stx-cat-arcs">${catArcs}</g>
+        <g class="stx-tring-glow" filter="url(#stxBloom)">${segs(false)}</g>
+        <g class="stx-tring">${segs(true)}</g>
+        <g class="stx-spikes-glow" filter="url(#stxBloom)">${lines(false)}</g>
+        <g class="stx-spikes">${lines(true)}${liveDots}</g>
+      </svg>
+    </div>
+    <div class="stx-readout" aria-live="polite">
+      <span class="stx-readout-title" data-r="title" hidden></span>
+      <span class="stx-readout-value" data-r="value">${fmtSpan(total, unit)}</span>
+      <button type="button" class="stx-unit" data-unit aria-label="Unità: ${unit.label}. Cambia unità">${unit.label}</button>
+      <span class="stx-readout-sub" data-r="sub">di visione, rewatch compresi</span>
+    </div>
+  </div>`;
+};
+
+// ---- impronta a cinque assi ----
+const RADAR = { w: 440, h: 300, cx: 220, cy: 156, r: 96 };
+const radarPoints = (vals) => vals
+  .map((v, k) => polarXY(RADAR.cx, RADAR.cy, (RADAR.r * Math.max(0, Math.min(10, v || 0))) / 10, (k * 2 * Math.PI) / vals.length))
+  .map(([x, y]) => `${round1(x)},${round1(y)}`).join(' ');
+
+const renderRadar = (axes) => {
+  const n = axes.length;
+  const ang = (k) => (k * 2 * Math.PI) / n;
+  const grid = [2, 4, 6, 8, 10].map(l => `<polygon class="stx-radar-grid${l === 10 ? ' is-outer' : ''}" points="${radarPoints(Array(n).fill(l))}"/>`).join('');
+  const spokes = axes.map((_, k) => {
+    const [x, y] = polarXY(RADAR.cx, RADAR.cy, RADAR.r, ang(k));
+    return `<line class="stx-radar-spoke" x1="${RADAR.cx}" y1="${RADAR.cy}" x2="${round1(x)}" y2="${round1(y)}"/>`;
+  }).join('');
+  const vals = axes.map(a => a.avg ?? 0);
+  const dots = vals.map((v, k) => {
+    const [x, y] = polarXY(RADAR.cx, RADAR.cy, (RADAR.r * v) / 10, ang(k));
+    return `<circle class="stx-radar-dot" cx="${round1(x)}" cy="${round1(y)}" r="3.5"/>`;
+  }).join('');
+  const labels = axes.map((a, k) => {
+    const s = Math.sin(ang(k)), co = Math.cos(ang(k));
+    const [x, y] = polarXY(RADAR.cx, RADAR.cy, RADAR.r + 18, ang(k));
+    const anchor = Math.abs(s) < 0.2 ? 'middle' : (s > 0 ? 'start' : 'end');
+    const yy = co > 0.5 ? y - 22 : (co < -0.5 ? y + 8 : y - 8);
+    return `<text class="stx-radar-label" x="${round1(x)}" y="${round1(yy)}" text-anchor="${anchor}">${escapeHtml(a.label)}<tspan class="stx-radar-num" x="${round1(x)}" dy="1.35em" data-axis="${k}">${a.avg != null ? fmtVote(a.avg) : '—'}</tspan></text>`;
+  }).join('');
+  return `<div class="stx-radar">
+    <svg viewBox="0 0 ${RADAR.w} ${RADAR.h}" role="img" aria-label="${escapeHtml(`Media per aspetto: ${axes.map(a => `${a.label} ${a.avg != null ? fmtVote(a.avg) : 'senza voti'}`).join(', ')}`)}">
+      <defs><filter id="stxRadarBloom" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="6"/></filter></defs>
+      ${grid}${spokes}
+      <polygon class="stx-radar-avg-glow" filter="url(#stxRadarBloom)" points="${radarPoints(vals)}"/>
+      <polygon class="stx-radar-avg" points="${radarPoints(vals)}"/>
+      <polygon class="stx-radar-ghost" points="${radarPoints(vals)}"/>
+      ${dots}${labels}
+    </svg>
+    <p class="stx-radar-key">
+      <span class="stx-key stx-key-avg" aria-hidden="true"></span><span>La tua media</span>
+      <span class="stx-key stx-key-ghost" aria-hidden="true"></span><span data-ghost-label>Passa su una serie in classifica per confrontarla</span>
+    </p>
+  </div>`;
+};
+
+// ---- tu e il pubblico ----
+const SCATTER = { w: 640, h: 360, l: 38, r: 14, t: 14, b: 34 };
+const renderScatter = (pts, ui) => {
+  const { w, h, l, r, t, b } = SCATTER;
+  const vals = pts.flatMap(p => [p.avg, p.tmdb]);
+  const lo = Math.max(0, Math.floor(Math.min(...vals) - 0.4));
+  const hi = 10;
+  const sx = (v) => l + ((v - lo) / (hi - lo)) * (w - l - r);
+  const sy = (v) => h - b - ((v - lo) / (hi - lo)) * (h - t - b);
+  const grid = [];
+  for (let v = lo; v <= hi; v++) {
+    grid.push(`<line class="stx-sc-grid" x1="${round1(sx(v))}" y1="${t}" x2="${round1(sx(v))}" y2="${h - b}"/>`);
+    grid.push(`<line class="stx-sc-grid" x1="${l}" y1="${round1(sy(v))}" x2="${w - r}" y2="${round1(sy(v))}"/>`);
+    grid.push(`<text class="stx-sc-tick" x="${round1(sx(v))}" y="${h - b + 18}" text-anchor="middle">${v}</text>`);
+    grid.push(`<text class="stx-sc-tick" x="${l - 10}" y="${round1(sy(v) + 4)}" text-anchor="end">${v}</text>`);
+  }
+  // Fascia "la pensiamo uguale": mezzo punto sopra e sotto la diagonale.
+  const band = [[lo, lo + 0.5], [hi - 0.5, hi], [hi, hi], [hi, hi - 0.5], [lo + 0.5, lo], [lo, lo]]
+    .map(([x, y]) => `${round1(sx(x))},${round1(sy(y))}`).join(' ');
+  ui.scatter = pts.map(p => ({ ...p, x: sx(p.tmdb), y: sy(p.avg) }));
+  const dots = ui.scatter.map((p, i) => `<circle class="stx-sc-dot ${p.diff > 0.5 ? 'stx-up' : (p.diff < -0.5 ? 'stx-down' : 'stx-even')}" data-i="${i}" cx="${round1(p.x)}" cy="${round1(p.y)}" r="5"/>`).join('');
+  return `<div class="stx-scatter">
+    <svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${escapeHtml(`Il tuo voto contro quello di TMDB per ${pts.length} serie. Sopra la diagonale le serie che ti piacciono più che al pubblico, sotto quelle che ti piacciono meno.`)}">
+      ${grid.join('')}
+      <polygon class="stx-sc-band" points="${band}"/>
+      <line class="stx-sc-diag" x1="${round1(sx(lo))}" y1="${round1(sy(lo))}" x2="${round1(sx(hi))}" y2="${round1(sy(hi))}"/>
+      <text class="stx-sc-zone" x="${l + 12}" y="${t + 18}">Ti piacciono più che al pubblico</text>
+      <text class="stx-sc-zone" x="${w - r - 12}" y="${h - b - 12}" text-anchor="end">Ti piacciono meno</text>
+      <g class="stx-sc-dots">${dots}</g>
+      <circle class="stx-sc-focus" cx="-20" cy="-20" r="11"/>
+    </svg>
+    <p class="stx-axis-note">In orizzontale il voto TMDB, in verticale il tuo. Ogni punto apre la sua serie.</p>
+  </div>`;
+};
+
+// ---- diario ----
+const DIARY = { w: 640, h: 180, t: 24, b: 8 };
+const renderDiary = (months, ui) => {
+  const { w, h, t, b } = DIARY;
+  const step = w / months.length;
+  const xs = (i) => step * (i + 0.5);
+  const max = Math.max(1, ...months.map(m => Math.max(m.finished, m.started)));
+  const y = (v) => h - b - (v / max) * (h - t - b);
+  const fin = months.map((m, i) => [xs(i), y(m.finished)]);
+  const sta = months.map((m, i) => [xs(i), y(m.started)]);
+  const finLine = smoothPath(fin);
+  const area = `${finLine}L${round1(xs(months.length - 1))} ${h - b}L${round1(xs(0))} ${h - b}Z`;
+  const levels = [max, max / 2].map(v => `<line class="stx-dy-grid" x1="0" y1="${round1(y(v))}" x2="${w}" y2="${round1(y(v))}"/>`).join('');
+  ui.months = months.map((m, i) => ({ ...m, x: xs(i) }));
+  // Il grafico si allarga col contenitore e resta alto uguale
+  // (preserveAspectRatio="none", tratti con vector-effect): i numeri e i mesi
+  // stanno sotto, in HTML, dove il testo non si deforma.
+  return `<div class="stx-diary">
+    <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(`Serie finite e iniziate negli ultimi 12 mesi: ${months.map(m => `${m.long} ${m.finished} finite, ${m.started} iniziate`).join('; ')}`)}">
+      <defs>
+        <linearGradient id="stxDiaryFill" x1="0" y1="0" x2="0" y2="1"><stop class="stx-dy-stop-top" offset="0"/><stop class="stx-dy-stop-bottom" offset="1"/></linearGradient>
+      </defs>
+      ${levels}
+      <line class="stx-dy-base" x1="0" y1="${h - b}" x2="${w}" y2="${h - b}"/>
+      <path class="stx-dy-area" d="${area}" fill="url(#stxDiaryFill)"/>
+      <path class="stx-dy-started" d="${smoothPath(sta)}"/>
+      <path class="stx-dy-line" d="${finLine}"/>
+      <line class="stx-dy-scrub" x1="-10" y1="${t - 14}" x2="-10" y2="${h - b}"/>
+    </svg>
+    <div class="stx-months" role="group" aria-label="Mesi">${months.map((m, i) => `<button type="button" class="stx-month" ${m.finished || m.started ? `data-drill="month:${i}" aria-expanded="false"` : 'disabled'} aria-label="${escapeHtml(`${m.long}: ${m.finished} finite, ${m.started} iniziate`)}"><b>${m.finished || ''}</b><span>${escapeHtml(m.label)}</span></button>`).join('')}</div>
+    <p class="stx-radar-key"><span class="stx-key stx-key-avg" aria-hidden="true"></span><span>Finite</span><span class="stx-key stx-key-dash" aria-hidden="true"></span><span>Iniziate</span></p>
+  </div>`;
+};
+
+const mapRows = (map, limit) => [...map.entries()]
+  .sort((a, b) => b[1].count - a[1].count || String(a[0]).localeCompare(String(b[0])))
+  .slice(0, limit)
+  .map(([label, e]) => ({ label: String(label), value: e.count, rating: e.rated ? e.ratingSum / e.rated : null, titles: e.titles }));
+
+const renderStatisticsBody = (st, { unit = STATS_UNITS[0] } = {}) => {
+  // Cio' che il disegno lascia ai gestori degli eventi: geometria dei grafici
+  // e, per ogni elemento che si apre, l'elenco delle serie dietro al numero.
+  st.ui = { drill: {} };
+  const rated = new Map(st.rated.map(r => [r.title, r.avg]));
+  const drill = (key, label, titles) => {
+    st.ui.drill[key] = {
+      label,
+      items: [...new Set(titles)].map(t => ({ title: t, rating: rated.get(t) ?? null }))
+        .sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1) || a.title.localeCompare(b.title)),
+    };
+  };
+
+  // ---- Panoramica ----
+  const toWatch = st.backlogMin + st.remainingMin;
+  const everything = st.seenMin + st.rewatchMin + toWatch;
+  const totalEpisodes = st.uniqueEpisodes + st.rewatchEpisodes;
   const kpis = `<div class="stx-kpis">
-    ${statsKpi('Serie viste', fmtInt(st.seen), `su ${fmtInt(st.shows)} in libreria · ${fmtInt(st.watching)} in corso · ${fmtInt(st.todo)} da vedere`)}
-    ${statsKpi('Visioni totali', fmtInt(st.viewings), st.rewatchViews ? `di cui ${fmtInt(st.rewatchViews)} rewatch su ${fmtInt(st.rewatchedShows)} serie rivist${st.rewatchedShows === 1 ? 'a' : 'e'}` : 'nessun rewatch')}
-    ${statsKpi('Tempo di visione', fmtHours(hoursSeen), `circa ${fmtInt(hoursSeen / 1440)} giorni di fila`, true)}
-    ${statsKpi('Episodi visti', fmtInt(st.uniqueEpisodes + st.rewatchEpisodes), st.rewatchEpisodes ? `di cui ${fmtInt(st.rewatchEpisodes)} in rewatch` : `${fmtInt(st.seasonsSeen)} stagioni`)}
-    ${statsKpi('Voto medio', st.ratingMean != null ? st.ratingMean.toFixed(1) : '—', st.rated.length ? `${fmtInt(st.rated.length)} serie votate` : 'nessun voto')}
-    ${statsKpi('Da recuperare', fmtHours(st.backlogMin + st.remainingMin), `${fmtInt(st.todo)} in attesa${st.watching ? ` + ${fmtInt(st.watching)} in corso` : ''}`)}
+    ${statsKpi('Serie viste', fmtInt(st.seen), `su ${fmtInt(st.shows)} in libreria, ${fmtInt(st.watching)} in corso e ${fmtInt(st.todo)} da vedere`,
+      { meter: st.shows ? st.seen / st.shows : 0, meterLabel: `${fmtInt(st.seen)} viste su ${fmtInt(st.shows)}` })}
+    ${statsKpi('Visioni totali', fmtInt(st.viewings), st.rewatchViews ? `di cui ${fmtInt(st.rewatchViews)} rewatch su ${fmtInt(st.rewatchedShows)} serie rivist${st.rewatchedShows === 1 ? 'a' : 'e'}` : 'nessun rewatch',
+      { meter: st.viewings ? st.rewatchViews / st.viewings : 0, meterLabel: `Quota di rewatch: ${fmtInt(st.viewings ? (st.rewatchViews / st.viewings) * 100 : 0)}%`, tier: 'stx-meter-gold' })}
+    ${statsKpi('Episodi visti', fmtInt(totalEpisodes), st.rewatchEpisodes ? `di cui ${fmtInt(st.rewatchEpisodes)} in rewatch` : 'nessuno in rewatch',
+      { meter: totalEpisodes ? st.rewatchEpisodes / totalEpisodes : 0, meterLabel: `Episodi in rewatch: ${fmtInt(totalEpisodes ? (st.rewatchEpisodes / totalEpisodes) * 100 : 0)}%`, tier: 'stx-meter-gold' })}
+    ${statsKpi('Stagioni viste', fmtInt(st.seasonsSeen), st.seen ? `in media ${fmtDec(st.seasonsSeen / st.seen, 1)} per serie` : 'nessuna ancora')}
+    ${statsKpi('Voto medio', st.ratingMean != null ? fmtVote(st.ratingMean) : '—', st.rated.length ? `${fmtInt(st.rated.length)} serie votate, mediana ${fmtVote(st.ratingMedian)}` : 'nessun voto',
+      st.ratingMean != null ? { meter: st.ratingMean / 10, meterLabel: `${fmtVote(st.ratingMean)} su 10`, tier: `stx-meter-tier ${statsTier(st.ratingMean)}` } : {})}
+    ${statsKpi('Da recuperare', fmtHours(toWatch), `${fmtInt(st.todo)} in attesa e ${fmtInt(st.watching)} in corso`,
+      { meter: everything ? toWatch / everything : 0, meterLabel: `${fmtInt(everything ? (toWatch / everything) * 100 : 0)}% del tempo totale della libreria` })}
   </div>`;
 
-  const timeCard = statsCard('time', 'fa-clock', 'Tempo', `
-    ${statsStack([
-      { label: 'Visto', value: st.seenMin, display: fmtHours(st.seenMin), cls: 'stx-seg-seen' },
-      { label: 'Rewatch', value: st.rewatchMin, display: fmtHours(st.rewatchMin), cls: 'stx-seg-rewatch' },
-      { label: 'Resta sulle serie in corso', value: st.remainingMin, display: fmtHours(st.remainingMin), cls: 'stx-seg-left' },
-      { label: "Lista d'attesa", value: st.backlogMin, display: fmtHours(st.backlogMin), cls: 'stx-seg-todo' },
-    ], 'Ripartizione del tempo di visione')}
-    ${st.inProgress.length ? `<h4 class="stx-subhead">In corso</h4>
-      <ul class="stx-progress-list">${st.inProgress.map(p => `
-        <li>
-          <button type="button" class="stx-list-main" data-title="${escapeHtml(p.title)}"><span class="stx-list-title">${escapeHtml(p.title)}</span>
-          <span class="stx-list-sub">${fmtInt(p.watched)} di ${fmtInt(p.total)} episodi · ${fmtHours(p.leftMin)} alla fine</span></button>
-          <span class="stx-mini-track"><span class="stx-mini-fill" style="width:${p.pct}%"></span></span>
-        </li>`).join('')}</ul>` : ''}
-    <p class="stx-note">Episodi TMDB × durata media dell'episodio. Una serie vista due volte conta due volte; "Sto guardando" conta solo gli episodi spuntati.</p>`);
+  const ring = timeSegments(st);
+  const ringTotal = ring.reduce((a, s) => a + s.min, 0);
+  const orbitKey = `
+    <div class="stx-orbit-key">
+      <span class="stx-orbit-key-item"><span class="stx-key-ray stx-good" aria-hidden="true"></span>8 e più</span>
+      <span class="stx-orbit-key-item"><span class="stx-key-ray stx-mid" aria-hidden="true"></span>6-7</span>
+      <span class="stx-orbit-key-item"><span class="stx-key-ray stx-bad" aria-hidden="true"></span>4-5</span>
+      <span class="stx-orbit-key-item"><span class="stx-key-ray stx-awful" aria-hidden="true"></span>fino a 3</span>
+      <span class="stx-orbit-key-item"><span class="stx-key-ray stx-none" aria-hidden="true"></span>senza voto</span>
+      <span class="stx-orbit-key-item"><span class="stx-key-live" aria-hidden="true"></span>in corso</span>
+    </div>
+    <p class="stx-orbit-hint"><span class="stx-hint-hover">Passa sui raggi: ognuno è una serie, lungo quanto il tempo che ci hai passato. Clic per aprirla.</span><span class="stx-hint-touch">Tocca un raggio per leggerlo, toccalo di nuovo per aprire la serie.</span></p>`;
 
-  const stateCard = statsCard('state', 'fa-layer-group', 'Stato della libreria', `
-    ${statsStack([
-      { label: 'Viste', value: st.seen, display: fmtInt(st.seen), cls: 'stx-seg-seen' },
-      { label: 'In corso', value: st.watching, display: fmtInt(st.watching), cls: 'stx-seg-left' },
-      { label: 'Da vedere', value: st.todo, display: fmtInt(st.todo), cls: 'stx-seg-todo' },
-    ], 'Serie viste, in corso e da vedere')}
-    ${st.todoInNumbered.length ? `<p class="stx-note">Hanno il numerino sul poster ma <b>visioni a 0</b>, quindi non contano fra le viste: ${st.todoInNumbered.map(t => `<button type="button" class="stx-note-link" data-title="${escapeHtml(t)}">${escapeHtml(t)}</button>`).join(', ')}. Se le hai viste, metti 1 nelle visioni.</p>` : ''}
-    <h4 class="stx-subhead">Le serie che hai visto, su TMDB</h4>
-    ${statsStack([
-      { label: 'Concluse', value: st.tmdbStatus.ended, display: fmtInt(st.tmdbStatus.ended), cls: 'stx-seg-seen' },
-      { label: 'Ancora in produzione', value: st.tmdbStatus.returning, display: fmtInt(st.tmdbStatus.returning), cls: 'stx-seg-rewatch' },
-      { label: 'Cancellate', value: st.tmdbStatus.canceled, display: fmtInt(st.tmdbStatus.canceled), cls: 'stx-seg-todo' },
-      { label: 'Altro', value: st.tmdbStatus.other, display: fmtInt(st.tmdbStatus.other), cls: 'stx-seg-left' },
-    ], 'Stato di produzione delle serie viste')}
-    <div class="stx-facts">
-      <div class="stx-fact"><b>${fmtInt(st.awaitingSeason)}</b><span>serie viste aspettano una nuova stagione</span></div>
-      <div class="stx-fact"><b>${fmtInt(st.withNewEpisodes)}</b><span>hanno già un episodio annunciato</span></div>
-    </div>`);
+  const tLegend = `<ul class="stx-tlegend">${ring.map((s, i) => `
+    <li><button type="button" class="stx-tlegend-item" data-seg="${i}" ${s.min > 0 ? '' : 'disabled'}>
+      <span class="stx-dot ${s.cls}" aria-hidden="true"></span>
+      <span class="stx-tlegend-label">${escapeHtml(s.label)}</span>
+      <b>${fmtHours(s.min)}</b>
+      <span class="stx-tlegend-pct">${ringTotal ? `${fmtInt((s.min / ringTotal) * 100)}%` : '—'}</span>
+    </button></li>`).join('')}</ul>
+    <p class="stx-note">Episodi TMDB per durata media dell'episodio. Una serie vista due volte conta due volte; "Sto guardando" conta solo gli episodi spuntati.</p>`;
 
+  const inProgress = st.inProgress.length ? `<ul class="stx-progress-list">${st.inProgress.map(p => `
+      <li>
+        <button type="button" class="stx-list-main" data-title="${escapeHtml(p.title)}"><span class="stx-list-title">${escapeHtml(p.title)}</span>
+        <span class="stx-list-sub">${fmtInt(p.watched)} di ${fmtInt(p.total)} episodi, ${fmtHours(p.leftMin)} alla fine</span></button>
+        <span class="stx-progress-pct">${fmtInt(p.pct)}%</span>
+        <span class="stx-mini-track"><span class="stx-mini-fill" style="width:${p.pct}%"></span></span>
+      </li>`).join('')}</ul>` : '<p class="stx-empty">Niente in "Sto guardando" in questo momento.</p>';
+
+  const overview = statsSection('overview', 'Panoramica', `
+    <div class="stx-hero">
+      <div class="stx-hero-instrument">${renderNucleus(st, unit)}${orbitKey}</div>
+      ${kpis}
+    </div>
+    <div class="stx-grid">
+      ${statsPlate('Dove va il tempo', tLegend)}
+      ${statsPlate('In corso', inProgress, { sub: st.inProgress.length ? `${fmtInt(st.inProgress.length)} serie` : '' })}
+    </div>`, { quiet: true });
+
+  // ---- Voti ----
   const DIST_LABELS = ['≤4', '5', '6', '7', '8', '9', '10'];
   const DIST_TIER = [4, 5, 6, 7, 8, 9, 10];
-  const ratingsCard = st.rated.length ? statsCard('ratings', 'fa-star', 'Voti', `
+  st.distTitles.forEach((list, i) => drill(`dist:${i}`, `Voto ${DIST_LABELS[i]}`, list.map(r => r.title)));
+  const listOf = (rows, sub) => rows.map(r => ({ title: r.title, sub: sub(r), value: statsPill(r.avg), axes: axesOf(r.entry) }));
+  const meanDiff = st.vsTmdb.meanDiff;
+  const ratings = st.rated.length ? statsSection('ratings', 'Voti', `
     <div class="stx-facts">
-      <div class="stx-fact"><b>${st.ratingMean.toFixed(1)}</b><span>media</span></div>
-      <div class="stx-fact"><b>${st.ratingMedian.toFixed(1)}</b><span>mediana</span></div>
-      ${st.vsTmdb.meanDiff != null ? `<div class="stx-fact"><b>${st.vsTmdb.meanDiff >= 0.05 ? '+' : ''}${st.vsTmdb.meanDiff.toFixed(1)}</b><span>rispetto a TMDB (${Math.abs(st.vsTmdb.meanDiff) < 0.05 ? 'in linea con il pubblico' : st.vsTmdb.meanDiff > 0 ? 'sei più generoso' : 'sei più severo'})</span></div>` : ''}
+      <div class="stx-fact"><b>${fmtVote(st.ratingMean)}</b><span>media</span></div>
+      <div class="stx-fact"><b>${fmtVote(st.ratingMedian)}</b><span>mediana</span></div>
+      ${meanDiff != null ? `<div class="stx-fact"><b>${meanDiff >= 0.05 ? '+' : ''}${fmtVote(meanDiff)}</b><span>rispetto a TMDB: ${Math.abs(meanDiff) < 0.05 ? 'in linea con il pubblico' : meanDiff > 0 ? 'sei più generoso' : 'sei più severo'}</span></div>` : ''}
       ${st.seasonRated.length ? `<div class="stx-fact"><b>${fmtInt(st.seasonRated.length)}</b><span>stagioni votate</span></div>` : ''}
     </div>
-    <div class="stx-split">
-      <div>
-        <h4 class="stx-subhead">Distribuzione</h4>
-        ${statsColumns(st.distribution.map((v, i) => ({ label: DIST_LABELS[i], value: v, cls: statsTier(DIST_TIER[i]), title: `Voto ${DIST_LABELS[i]}: ${v} serie` })), 'Distribuzione dei voti')}
-      </div>
-      <div>
-        <h4 class="stx-subhead">Media per aspetto</h4>
-        ${statsBars(st.axes.filter(a => a.avg != null).map(a => ({ label: a.label, value: a.avg, display: a.avg.toFixed(1) })))}
-      </div>
+    <div class="stx-grid">
+      ${statsPlate('Spettro', statsPillars(st.distribution.map((v, i) => ({
+        label: DIST_LABELS[i], value: v, cls: statsTier(DIST_TIER[i]), drill: `dist:${i}`,
+        aria: `Voto ${DIST_LABELS[i]}: ${v} serie${v ? '. Mostra le serie' : ''}`,
+      })), 'Distribuzione dei voti'), { sub: 'tocca una colonna', drill: true })}
+      ${statsPlate('Impronta', renderRadar(st.axes), { sub: 'media per aspetto' })}
     </div>
-    <div class="stx-split">
-      <div>
-        <h4 class="stx-subhead">Le migliori</h4>
-        ${statsList(st.topRated.map(r => ({ title: r.title, sub: escapeHtml(r.cat), value: `<span class="stx-pill ${statsTier(r.avg)}">${r.avg.toFixed(1)}</span>` })))}
-      </div>
-      <div>
-        <h4 class="stx-subhead">Le peggiori</h4>
-        ${statsList(st.bottomRated.map(r => ({ title: r.title, sub: escapeHtml(r.cat), value: `<span class="stx-pill ${statsTier(r.avg)}">${r.avg.toFixed(1)}</span>` })))}
-      </div>
+    <div class="stx-grid">
+      ${statsPlate('Le migliori', statsList(listOf(st.topRated, r => escapeHtml(r.cat))))}
+      ${statsPlate('Le peggiori', statsList(listOf(st.bottomRated, r => escapeHtml(r.cat))))}
     </div>
-    ${st.seasonRated.length ? `<h4 class="stx-subhead">Stagioni meglio votate</h4>
-      ${statsList(st.seasonRated.slice(0, 3).map(r => ({ title: r.title, sub: `Stagione ${escapeHtml(r.season)}`, value: `<span class="stx-pill ${statsTier(r.avg)}">${r.avg.toFixed(1)}</span>` })))}` : ''}`, { wide: true })
-    : statsCard('ratings', 'fa-star', 'Voti', '<p class="stx-empty">Nessuna serie votata ancora.</p>', { wide: true });
+    ${st.seasonRated.length ? statsPlate('Stagioni meglio votate',
+      statsList(st.seasonRated.slice(0, 3).map(r => ({ title: r.title, sub: `Stagione ${escapeHtml(r.season)}`, value: statsPill(r.avg), axes: axesOf(r.entry), axesLabel: `${r.title}, stagione ${r.season}` }))), { wide: true }) : ''}`)
+    : statsSection('ratings', 'Voti', '<p class="stx-empty">Nessuna serie votata ancora.</p>');
 
-  const diffPill = (d) => `<span class="stx-diff ${d > 0 ? 'stx-diff-up' : 'stx-diff-down'}">${d > 0 ? '+' : ''}${d.toFixed(1)}</span>`;
-  const vsCard = st.vsTmdb.count ? statsCard('vs', 'fa-scale-balanced', 'Tu contro TMDB', `
-    <div class="stx-split">
-      <div>
-        <h4 class="stx-subhead">Ti piacciono più che al pubblico</h4>
-        ${statsList(st.vsTmdb.above.map(r => ({ title: r.title, sub: `tu ${r.avg.toFixed(1)} · TMDB ${r.tmdb.toFixed(1)}`, value: diffPill(r.diff) })), { ordered: false })}
-      </div>
-      <div>
-        <h4 class="stx-subhead">Ti piacciono meno</h4>
-        ${statsList(st.vsTmdb.below.map(r => ({ title: r.title, sub: `tu ${r.avg.toFixed(1)} · TMDB ${r.tmdb.toFixed(1)}`, value: diffPill(r.diff) })), { ordered: false })}
+  // ---- Tu e il pubblico ----
+  const diffPill = (d) => `<span class="stx-diff ${d > 0 ? 'stx-diff-up' : 'stx-diff-down'}">${d > 0 ? '+' : ''}${fmtVote(d)}</span>`;
+  const vsLine = (r) => `tu ${fmtVote(r.avg)}, TMDB ${fmtVote(r.tmdb)}`;
+  const vs = st.vsTmdb.count ? statsSection('vs', 'Tu e il pubblico', `
+    <div class="stx-grid stx-grid-feature">
+      ${statsPlate('', renderScatter(st.vsTmdb.all, st.ui))}
+      <div class="stx-col">
+        ${statsPlate('Ti piacciono più che al pubblico', statsList(st.vsTmdb.above.map(r => ({ title: r.title, sub: vsLine(r), value: diffPill(r.diff) })), { ordered: false }))}
+        ${statsPlate('Ti piacciono meno', statsList(st.vsTmdb.below.map(r => ({ title: r.title, sub: vsLine(r), value: diffPill(r.diff) })), { ordered: false }))}
       </div>
     </div>`, { sub: `${fmtInt(st.vsTmdb.count)} serie a confronto` }) : '';
 
-  const mapRows = (map, limit) => [...map.entries()]
-    .sort((a, b) => b[1].count - a[1].count || String(a[0]).localeCompare(String(b[0])))
-    .slice(0, limit)
-    .map(([label, e]) => ({ label: String(label), value: e.count, rating: e.rated ? e.ratingSum / e.rated : null }));
-
-  const genresCard = statsCard('genres', 'fa-masks-theater', 'Generi', statsBars(mapRows(st.genres, 8), { showRating: true }), { sub: 'serie · voto medio' });
-  const networksCard = statsCard('networks', 'fa-tv', 'Reti e piattaforme', statsBars(mapRows(st.networks, 8), { showRating: true }), { sub: 'serie · voto medio' });
-
+  // ---- Gusti ----
+  const genreRows = mapRows(st.genres, 8);
+  const networkRows = mapRows(st.networks, 8);
+  genreRows.forEach((r, i) => drill(`genre:${i}`, r.label, r.titles));
+  networkRows.forEach((r, i) => drill(`net:${i}`, r.label, r.titles));
   const decades = [...st.decades.entries()].sort((a, b) => a[0] - b[0]);
-  const decadesCard = statsCard('decades', 'fa-calendar', 'Anno di uscita', decades.length
-    ? statsColumns(decades.map(([dec, e]) => ({ label: `'${String(dec).slice(2)}`, value: e.count, title: `Anni ${dec}: ${e.count} serie${e.rated ? `, voto medio ${(e.ratingSum / e.rated).toFixed(1)}` : ''}` })), 'Serie per decennio di uscita')
-    : '<p class="stx-empty">Nessun dato ancora.</p>', { sub: 'per decennio' });
+  decades.forEach(([dec, e], i) => drill(`dec:${i}`, `Anni ${dec}`, e.titles));
+  const tastes = statsSection('tastes', 'Gusti', `
+    <div class="stx-grid">
+      ${statsPlate('Generi', statsBars(genreRows, 'genre'), { sub: 'serie e voto medio', drill: true })}
+      ${statsPlate('Reti e piattaforme', statsBars(networkRows, 'net'), { sub: 'serie e voto medio', drill: true })}
+    </div>
+    ${statsPlate('Anno di uscita', decades.length
+      ? statsPillars(decades.map(([dec, e], i) => ({
+        label: `'${String(dec).slice(2)}`, value: e.count, drill: `dec:${i}`,
+        aria: `Anni ${dec}: ${e.count} serie${e.rated ? `, voto medio ${fmtVote(e.ratingSum / e.rated)}` : ''}. Mostra le serie`,
+      })), 'Serie per decennio di uscita')
+      : STATS_EMPTY, { sub: 'per decennio', wide: true, drill: true })}`);
 
-  const catsCard = statsCard('cats', 'fa-folder-tree', 'Categorie', `
-    <div class="stx-table-wrap"><table class="stx-table">
+  // ---- Diario ----
+  st.months.forEach((m, i) => drill(`month:${i}`, m.long, [...m.finishedTitles, ...m.startedTitles]));
+  const hasDiary = st.finished.length || Object.keys(st.startedByMonth).length;
+  const diary = statsSection('diary', 'Diario', hasDiary ? `
+    ${statsPlate('Ultimi 12 mesi', renderDiary(st.months, st.ui), { sub: 'tocca un mese per le serie', wide: true, drill: true })}
+    <div class="stx-facts">
+      ${st.avgDaysToFinish != null ? `<div class="stx-fact"><b>${fmtInt(st.avgDaysToFinish)}</b><span>giorni in media per finire una serie</span></div>` : ''}
+      ${st.fastestBinge ? `<div class="stx-fact"><b>${fmtDec(st.fastestBinge.perDay, 1)}</b><span>episodi al giorno: il binge più rapido, <button type="button" class="stx-note-link" data-title="${escapeHtml(st.fastestBinge.title)}">${escapeHtml(st.fastestBinge.title)}</button></span></div>` : ''}
+    </div>` : '<p class="stx-empty">Il diario si riempie da solo quando sposti una serie dentro e fuori da "Sto guardando".</p>');
+
+  // ---- Libreria ----
+  const tags = mapRows(st.tags, 20);
+  tags.forEach((t, i) => drill(`tag:${i}`, `Tag "${t.label}"`, t.titles));
+  const library = statsSection('library', 'Libreria', `
+    <div class="stx-grid">
+      ${statsPlate('Stato', `${statsStack([
+        { label: 'Viste', value: st.seen, display: fmtInt(st.seen), cls: 'stx-seg-seen' },
+        { label: 'In corso', value: st.watching, display: fmtInt(st.watching), cls: 'stx-seg-left' },
+        { label: 'Da vedere', value: st.todo, display: fmtInt(st.todo), cls: 'stx-seg-todo' },
+      ], 'Serie viste, in corso e da vedere')}
+      ${st.todoInNumbered.length ? `<p class="stx-note">Hanno il numerino sul poster ma <b>visioni a 0</b>, quindi non contano fra le viste: ${st.todoInNumbered.map(t => `<button type="button" class="stx-note-link" data-title="${escapeHtml(t)}">${escapeHtml(t)}</button>`).join(', ')}. Se le hai viste, metti 1 nelle visioni.</p>` : ''}`)}
+      ${statsPlate('Le serie che hai visto, su TMDB', `${statsStack([
+        { label: 'Concluse', value: st.tmdbStatus.ended, display: fmtInt(st.tmdbStatus.ended), cls: 'stx-seg-seen' },
+        { label: 'Ancora in produzione', value: st.tmdbStatus.returning, display: fmtInt(st.tmdbStatus.returning), cls: 'stx-seg-rewatch' },
+        { label: 'Cancellate', value: st.tmdbStatus.canceled, display: fmtInt(st.tmdbStatus.canceled), cls: 'stx-seg-todo' },
+        { label: 'Altro', value: st.tmdbStatus.other, display: fmtInt(st.tmdbStatus.other), cls: 'stx-seg-left' },
+      ], 'Stato di produzione delle serie viste')}
+      <div class="stx-facts">
+        <div class="stx-fact"><b>${fmtInt(st.awaitingSeason)}</b><span>serie viste aspettano una nuova stagione</span></div>
+        <div class="stx-fact"><b>${fmtInt(st.withNewEpisodes)}</b><span>hanno già un episodio annunciato</span></div>
+      </div>`)}
+    </div>
+    ${statsPlate('Categorie', `<div class="stx-table-wrap"><table class="stx-table">
       <thead><tr><th scope="col">Categoria</th><th scope="col">Serie</th><th scope="col">Viste</th><th scope="col" title="Rewatch compresi">Visioni</th><th scope="col">Voto</th></tr></thead>
       <tbody>${st.categories.map(c => `<tr>
         <th scope="row"><i class="fas ${STATS_CAT_ICON[c.type] || STATS_CAT_ICON.custom}" aria-hidden="true"></i>${escapeHtml(c.name)}</th>
         <td>${fmtInt(c.shows)}</td>
         <td><span class="stx-mini-track"><span class="stx-mini-fill" style="width:${c.shows ? (c.seen / c.shows) * 100 : 0}%"></span></span>${fmtInt(c.seen)}</td>
         <td>${c.views ? fmtInt(c.views) : '—'}</td>
-        <td>${c.rated ? `<span class="stx-pill ${statsTier(c.ratingSum / c.rated)}">${(c.ratingSum / c.rated).toFixed(1)}</span>` : '—'}</td>
+        <td>${c.rated ? statsPill(c.ratingSum / c.rated) : '—'}</td>
       </tr>`).join('')}</tbody>
-    </table></div>`, { wide: true });
+    </table></div>`, { wide: true })}
+    <div class="stx-grid">
+      ${statsPlate('Le più riviste', statsList(st.rewatched.slice(0, 6).map(r => ({ title: r.title, sub: escapeHtml(r.cat), value: `<span class="stx-count">${escapeHtml(formatViews(r.views).replace(' volte', '×'))}</span>` }))),
+        { sub: st.rewatchedShows ? `${fmtInt(st.rewatchedShows)} serie, ${fmtInt(st.rewatchViews)} rewatch` : '', wide: !tags.length })}
+      ${tags.length ? statsPlate('Tag', `<div class="stx-chips">${tags.map((t, i) => `<button type="button" class="stx-chip-static" data-drill="tag:${i}" aria-expanded="false">${escapeHtml(t.label)}<b>${fmtInt(t.value)}</b></button>`).join('')}</div>`, { drill: true }) : ''}
+    </div>`);
 
-  const hasDiary = st.finished.length || Object.keys(st.startedByMonth).length;
-  const diaryCard = statsCard('diary', 'fa-book', 'Diario', hasDiary ? `
-    <h4 class="stx-subhead">Serie finite negli ultimi 12 mesi</h4>
-    ${statsColumns(st.months.map(m => ({ label: m.label, value: m.finished, title: `${m.long}: ${m.finished} finite, ${m.started} iniziate` })), 'Serie finite per mese')}
-    <div class="stx-facts">
-      ${st.avgDaysToFinish != null ? `<div class="stx-fact"><b>${fmtInt(st.avgDaysToFinish)}</b><span>giorni in media per finire una serie</span></div>` : ''}
-      ${st.fastestBinge ? `<div class="stx-fact"><b>${fmtDec(st.fastestBinge.perDay, 1)}</b><span>episodi al giorno: il binge più rapido, ${escapeHtml(st.fastestBinge.title)}</span></div>` : ''}
-    </div>` : '<p class="stx-empty">Il diario si riempie da solo quando sposti una serie dentro e fuori da "Sto guardando".</p>');
+  return `${overview}${ratings}${vs}${tastes}${diary}${library}`;
+};
 
-  const rewatchCard = statsCard('rewatch', 'fa-rotate', 'Le più riviste',
-    statsList(st.rewatched.slice(0, 6).map(r => ({ title: r.title, sub: escapeHtml(r.cat), value: `<span class="stx-count">${escapeHtml(formatViews(r.views).replace(' volte', '×'))}</span>` }))),
-    { sub: st.rewatchedShows ? `${fmtInt(st.rewatchedShows)} serie · ${fmtInt(st.rewatchViews)} rewatch` : '' });
+// ---------- interazione ----------
+// Un solo suggerimento a comparsa, in <body> con position:fixed come i menu
+// (vedi openFloatingMenu): dentro la modale lo taglierebbe lo scorrimento.
+const statsTip = (() => {
+  let el = null;
+  const ensure = () => {
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'stx-tip';
+      el.setAttribute('aria-hidden', 'true');
+      el.hidden = true;
+      document.body.appendChild(el);
+    }
+    return el;
+  };
+  return {
+    show(html, x, y) {
+      const tip = ensure();
+      tip.innerHTML = html;
+      tip.hidden = false;
+      const w = tip.offsetWidth, h = tip.offsetHeight;
+      const vw = window.innerWidth, vh = window.innerHeight;
+      let left = x + 16, top = y - h - 14;
+      if (left + w > vw - 8) left = x - w - 16;
+      if (top < 8) top = y + 18;
+      tip.style.left = `${Math.max(8, Math.min(left, vw - w - 8))}px`;
+      tip.style.top = `${Math.max(8, Math.min(top, vh - h - 8))}px`;
+    },
+    hide() { if (el) el.hidden = true; },
+    destroy() { el?.remove(); el = null; },
+  };
+})();
 
-  const tags = mapRows(st.tags, 20);
-  const tagsCard = tags.length ? statsCard('tags', 'fa-tags', 'Tag', `<div class="stx-chips">${tags.map(t => `<span class="stx-chip-static">${escapeHtml(t.label)}<b>${fmtInt(t.value)}</b></span>`).join('')}</div>`, { wide: true }) : '';
+// Coordinate del puntatore nel sistema del viewBox (gli SVG si scalano col
+// contenitore; il calcolo dal riquadro non dipende da getScreenCTM).
+const svgPoint = (svg, e, w, h) => {
+  const r = svg.getBoundingClientRect();
+  return { x: ((e.clientX - r.left) / r.width) * w, y: ((e.clientY - r.top) / r.height) * h };
+};
 
-  return `${kpis}<div class="stx-grid">${timeCard}${stateCard}${ratingsCard}${vsCard}${genresCard}${networksCard}${decadesCard}${diaryCard}${rewatchCard}${catsCard}${tagsCard}</div>`;
+const wireNucleus = (root, st, state) => {
+  const nucleus = root.querySelector('[data-nucleus]');
+  if (!nucleus) return;
+  const svg = nucleus.querySelector('.stx-orbit');
+  const wrap = nucleus.querySelector('.stx-orbit-wrap');
+  const out = {
+    title: nucleus.querySelector('[data-r="title"]'),
+    value: nucleus.querySelector('[data-r="value"]'),
+    sub: nucleus.querySelector('[data-r="sub"]'),
+    unit: nucleus.querySelector('[data-unit]'),
+  };
+  const { spikes, arcs } = st.ui.orbit;
+  const ring = st.ui.ring;
+  const spikeEls = [...svg.querySelectorAll('.stx-spikes .stx-spike')];
+  const segEls = [...svg.querySelectorAll('.stx-tring .stx-tseg')];
+  const arcEls = [...svg.querySelectorAll('.stx-cat-arc')];
+  const legendEls = [...root.querySelectorAll('.stx-tlegend-item')];
+  const ringTotal = ring.reduce((a, s) => a + s.min, 0);
+  let active = null; // { kind: 'spike'|'seg', i }
+
+  const paintReadout = () => {
+    const unit = STATS_UNITS[state.unit];
+    out.unit.textContent = unit.label;
+    out.unit.setAttribute('aria-label', `Unità: ${unit.label}. Cambia unità`);
+    if (active?.kind === 'spike') {
+      const s = spikes[active.i];
+      out.title.hidden = false;
+      out.title.textContent = s.title;
+      out.value.textContent = s.min ? fmtSpan(s.min, unit) : '—';
+      const bits = [s.cat];
+      if (s.live) bits.push('in corso');
+      else if (s.views && s.views > 1) bits.push(formatViews(s.views));
+      out.sub.innerHTML = `${typeof s.rating === 'number' ? statsPill(s.rating) : ''}<span>${escapeHtml(bits.join(', '))}</span>`;
+    } else if (active?.kind === 'seg') {
+      const s = ring[active.i];
+      out.title.hidden = false;
+      out.title.textContent = s.label;
+      out.value.textContent = fmtSpan(s.min, unit);
+      out.sub.textContent = ringTotal ? `${fmtInt((s.min / ringTotal) * 100)}% del tempo della libreria` : '';
+    } else {
+      out.title.hidden = true;
+      out.title.textContent = '';
+      out.value.textContent = fmtSpan(st.seenMin + st.rewatchMin, unit);
+      out.sub.textContent = 'di visione, rewatch compresi';
+    }
+  };
+
+  const setActive = (next) => {
+    if (active?.kind === next?.kind && active?.i === next?.i) return;
+    spikeEls.forEach(el => el.classList.remove('is-active'));
+    segEls.forEach(el => el.classList.remove('is-active'));
+    arcEls.forEach(el => el.classList.remove('is-active'));
+    legendEls.forEach(el => el.classList.remove('is-active'));
+    active = next;
+    svg.classList.toggle('has-active', !!next);
+    svg.classList.toggle('has-spike', next?.kind === 'spike');
+    if (next?.kind === 'spike') {
+      spikeEls[next.i]?.classList.add('is-active');
+      arcEls[spikes[next.i].group]?.classList.add('is-active');
+    } else if (next?.kind === 'seg') {
+      segEls.find(el => Number(el.dataset.seg) === next.i)?.classList.add('is-active');
+      legendEls[next.i]?.classList.add('is-active');
+    }
+    paintReadout();
+  };
+
+  const TAU = Math.PI * 2;
+  const hitTest = (e) => {
+    const p = svgPoint(svg, e, 600, 600);
+    const dx = p.x - NUCLEUS.c, dy = p.y - NUCLEUS.c;
+    const r = Math.hypot(dx, dy);
+    let a = Math.atan2(dx, -dy);
+    if (a < 0) a += TAU;
+    if (r >= NUCLEUS.ring - 16 && r <= NUCLEUS.ring + 14) {
+      const i = ring.findIndex(s => s.a0 != null && a >= s.a0 && a <= s.a1);
+      return i >= 0 ? { kind: 'seg', i } : null;
+    }
+    if (r > NUCLEUS.catR - 8 && r <= NUCLEUS.orbitMax + 24 && spikes.length) {
+      let best = -1, bestD = Infinity;
+      spikes.forEach((s, i) => {
+        const d = Math.min(Math.abs(s.a - a), TAU - Math.abs(s.a - a));
+        if (d < bestD) { bestD = d; best = i; }
+      });
+      // Nel varco fra due categorie non si accende nulla.
+      return bestD <= Math.max(st.ui.orbit.step, 0.02) ? { kind: 'spike', i: best } : null;
+    }
+    return null;
+  };
+
+  let lastPointer = 'mouse';
+  svg.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; });
+  svg.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return;
+    const hit = hitTest(e);
+    setActive(hit);
+    svg.classList.toggle('is-pointing', hit?.kind === 'spike');
+  });
+  svg.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') setActive(null); });
+  svg.addEventListener('click', (e) => {
+    const hit = hitTest(e);
+    if (!hit) { setActive(null); return; }
+    if (hit.kind === 'seg') { setActive(hit); return; }
+    // Su touch il primo tocco legge, il secondo apre: non c'e' un "passare sopra".
+    if (lastPointer === 'touch' && !(active?.kind === 'spike' && active.i === hit.i)) { setActive(hit); return; }
+    openShowDetails(spikes[hit.i].title);
+  });
+
+  wrap.addEventListener('keydown', (e) => {
+    if (!spikes.length) return;
+    const cur = active?.kind === 'spike' ? active.i : -1;
+    let next = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (cur + 1) % spikes.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = cur <= 0 ? spikes.length - 1 : cur - 1;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = spikes.length - 1;
+    else if ((e.key === 'Enter' || e.key === ' ') && cur >= 0) { e.preventDefault(); openShowDetails(spikes[cur].title); return; }
+    if (next === null) return;
+    e.preventDefault();
+    setActive({ kind: 'spike', i: next });
+  });
+  wrap.addEventListener('blur', () => setActive(null));
+
+  out.unit.addEventListener('click', (e) => {
+    e.stopPropagation();
+    state.unit = (state.unit + 1) % STATS_UNITS.length;
+    paintReadout();
+  });
+
+  legendEls.forEach((btn, i) => {
+    const on = () => setActive({ kind: 'seg', i });
+    btn.addEventListener('pointerenter', on);
+    btn.addEventListener('focus', on);
+    btn.addEventListener('pointerleave', () => setActive(null));
+    btn.addEventListener('blur', () => setActive(null));
+    btn.addEventListener('click', on);
+  });
+};
+
+const wireRadar = (root) => {
+  const ghost = root.querySelector('.stx-radar-ghost');
+  const label = root.querySelector('[data-ghost-label]');
+  if (!ghost || !label) return;
+  const idle = label.textContent;
+  const show = (li) => {
+    const axes = li.dataset.axes.split(',').map(Number);
+    ghost.setAttribute('points', radarPoints(axes));
+    ghost.classList.add('is-on');
+    label.textContent = li.dataset.axesLabel;
+    label.classList.add('is-on');
+  };
+  const hide = () => { ghost.classList.remove('is-on'); label.textContent = idle; label.classList.remove('is-on'); };
+  root.querySelectorAll('li[data-axes]').forEach(li => {
+    li.addEventListener('pointerenter', () => show(li));
+    li.addEventListener('pointerleave', hide);
+    li.addEventListener('focusin', () => show(li));
+    li.addEventListener('focusout', hide);
+  });
+};
+
+const wireScatter = (root, st) => {
+  const box = root.querySelector('.stx-scatter');
+  const pts = st.ui.scatter;
+  if (!box || !pts?.length) return;
+  const svg = box.querySelector('svg');
+  const ring = svg.querySelector('.stx-sc-focus');
+  const dotEls = [...svg.querySelectorAll('.stx-sc-dot')];
+  let active = -1, lastPointer = 'mouse';
+  const nearest = (e) => {
+    const p = svgPoint(svg, e, SCATTER.w, SCATTER.h);
+    // Raggio di presa di circa 22 pixel veri: sul telefono il grafico e' a
+    // meta' scala e un dito non e' un puntatore.
+    let best = -1, bestD = 22 * Math.max(1, SCATTER.w / (svg.getBoundingClientRect().width || SCATTER.w));
+    pts.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bestD) { bestD = d; best = i; } });
+    return best;
+  };
+  const set = (i, e) => {
+    if (i === active && i < 0) return;
+    dotEls.forEach(el => el.classList.remove('is-active'));
+    active = i;
+    svg.classList.toggle('has-active', i >= 0);
+    if (i < 0) { ring.setAttribute('cx', -20); ring.setAttribute('cy', -20); statsTip.hide(); return; }
+    const q = pts[i];
+    dotEls[i]?.classList.add('is-active');
+    ring.setAttribute('cx', round1(q.x)); ring.setAttribute('cy', round1(q.y));
+    statsTip.show(`<b>${escapeHtml(q.title)}</b><span>Tu ${statsPill(q.avg)} TMDB <span class="stx-pill stx-none">${fmtVote(q.tmdb)}</span></span><span class="${q.diff >= 0 ? 'stx-diff-up' : 'stx-diff-down'}">${q.diff > 0 ? '+' : ''}${fmtVote(q.diff)} rispetto al pubblico</span>`, e.clientX, e.clientY);
+  };
+  svg.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; });
+  svg.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch') set(nearest(e), e); });
+  svg.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') set(-1, e); });
+  svg.addEventListener('click', (e) => {
+    const i = nearest(e);
+    if (i < 0) { set(-1, e); return; }
+    if (lastPointer === 'touch' && active !== i) { set(i, e); return; }
+    statsTip.hide();
+    openShowDetails(pts[i].title);
+  });
+};
+
+const wireDiary = (root, st) => {
+  const box = root.querySelector('.stx-diary');
+  const months = st.ui.months;
+  if (!box || !months?.length) return;
+  const svg = box.querySelector('svg');
+  const scrub = svg.querySelector('.stx-dy-scrub');
+  const btns = [...box.querySelectorAll('.stx-month')];
+  const set = (i, e) => {
+    btns.forEach(b => b.classList.remove('is-hover'));
+    if (i < 0) { scrub.classList.remove('is-on'); statsTip.hide(); return; }
+    const m = months[i];
+    scrub.setAttribute('x1', round1(m.x)); scrub.setAttribute('x2', round1(m.x));
+    scrub.classList.add('is-on');
+    btns[i]?.classList.add('is-hover');
+    const names = m.finishedTitles.slice(0, 4).map(t => `<i>${escapeHtml(t)}</i>`).join('');
+    const more = m.finishedTitles.length > 4 ? `<i>e altre ${m.finishedTitles.length - 4}</i>` : '';
+    const r = svg.getBoundingClientRect();
+    statsTip.show(`<b>${escapeHtml(m.long)}</b><span>${m.finished} finite, ${m.started} iniziate</span>${names}${more}`,
+      r.left + (m.x / DIARY.w) * r.width, e ? e.clientY : r.top + r.height / 2);
+  };
+  const pick = (e) => {
+    const p = svgPoint(svg, e, DIARY.w, DIARY.h);
+    return Math.max(0, Math.min(months.length - 1, Math.floor(p.x / (DIARY.w / months.length))));
+  };
+  svg.addEventListener('pointermove', (e) => set(pick(e), e));
+  svg.addEventListener('pointerleave', () => set(-1));
+  btns.forEach((b, i) => {
+    b.addEventListener('pointerenter', (e) => set(i, e));
+    b.addEventListener('pointerleave', () => set(-1));
+  });
+};
+
+// Apertura delle serie dietro a un numero: il riquadro sotto il grafico si
+// riempie con un pulsante per serie (data-title, quindi apre la scheda).
+const toggleStatsDrill = (btn, st) => {
+  const plate = btn.closest('.stx-plate');
+  const box = plate?.querySelector('.stx-drill');
+  const entry = st.ui.drill[btn.dataset.drill];
+  if (!box || !entry) return;
+  const wasOpen = btn.getAttribute('aria-expanded') === 'true';
+  plate.querySelectorAll('[data-drill]').forEach(b => { b.setAttribute('aria-expanded', 'false'); b.classList.remove('is-open'); });
+  if (wasOpen) { box.hidden = true; box.innerHTML = ''; return; }
+  if (!box.id) box.id = `stx-drill-${Math.random().toString(36).slice(2, 8)}`;
+  btn.setAttribute('aria-controls', box.id);
+  btn.setAttribute('aria-expanded', 'true');
+  btn.classList.add('is-open');
+  box.innerHTML = `<p class="stx-drill-head"><b>${escapeHtml(entry.label)}</b><span>${fmtInt(entry.items.length)} serie</span></p>
+    <div class="stx-drill-list">${entry.items.map(it => `<button type="button" class="stx-drill-chip" data-title="${escapeHtml(it.title)}"><span>${escapeHtml(it.title)}</span>${typeof it.rating === 'number' ? statsPill(it.rating) : ''}</button>`).join('')}</div>`;
+  box.hidden = false;
 };
 
 // La modale si apre SUBITO con i dettagli gia' in cache; prefetchDetails gira
@@ -6227,10 +6898,15 @@ const renderStatisticsBody = (st) => {
 // fine delle fetch TMDB prima di mostrare qualunque cosa.
 // I due filtri non ridisegnano piu' l'intera modale (il focus da tastiera
 // finiva sul nulla): cambia solo il corpo.
+// [v22] L'ingresso (il Nucleo che si accende in senso orario, i numeri che
+// emergono) avviene una volta sola: i ridisegni dopo un filtro o dopo i dati
+// TMDB sono istantanei.
 const showStatistics = () => {
   const opts = { includeFuture: true, includeWatching: true };
+  const ui = { unit: 0 };
+  let st = null;
   const modal = document.createElement('div');
-  modal.className = 'modal-overlay';
+  modal.className = 'modal-overlay stx-overlay';
   modal.innerHTML = `<div class="modal-content stx-modal">
     <div class="modal-header"><h2><i class="fas fa-chart-simple" aria-hidden="true"></i> Statistiche</h2><button class="modal-close" aria-label="Chiudi">&times;</button></div>
     <div class="stx-toolbar">
@@ -6238,17 +6914,30 @@ const showStatistics = () => {
       <button type="button" class="stx-chip" data-opt="includeWatching" aria-pressed="true"><i class="fas fa-play" aria-hidden="true"></i> Sto guardando</button>
       <button type="button" class="stx-chip" data-opt="includeFuture" aria-pressed="true"><i class="fas fa-hourglass-half" aria-hidden="true"></i> Da vedere in futuro</button>
       <span class="stx-status" role="status"></span>
+      <nav class="stx-index" aria-label="Sezioni delle statistiche">
+        <button type="button" data-goto="ratings">Voti</button>
+        <button type="button" data-goto="vs">Tu e il pubblico</button>
+        <button type="button" data-goto="tastes">Gusti</button>
+        <button type="button" data-goto="diary">Diario</button>
+        <button type="button" data-goto="library">Libreria</button>
+      </nav>
     </div>
-    <div class="stx-body"></div>
+    <div class="stx-body is-entering"></div>
   </div>`;
   const body = modal.querySelector('.stx-body');
   const status = modal.querySelector('.stx-status');
   const paint = () => {
-    const st = computeStatistics(opts);
-    body.innerHTML = renderStatisticsBody(st);
+    st = computeStatistics(opts);
+    body.innerHTML = renderStatisticsBody(st, { unit: STATS_UNITS[ui.unit] });
     status.textContent = st.missingDetails
       ? `Dati TMDB mancanti per ${st.missingDetails} serie: i tempi sono parziali`
       : '';
+    statsTip.hide();
+    wireNucleus(body, st, ui);
+    wireRadar(body);
+    wireScatter(body, st);
+    wireDiary(body, st);
+    modal.querySelectorAll('[data-goto]').forEach(b => { b.hidden = !body.querySelector(`#stx-sec-${b.dataset.goto}`); });
   };
   modal.querySelectorAll('.stx-chip').forEach(btn => {
     btn.onclick = () => {
@@ -6257,14 +6946,26 @@ const showStatistics = () => {
       paint();
     };
   });
+  modal.querySelector('.stx-index').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-goto]');
+    const sec = b && body.querySelector(`#stx-sec-${b.dataset.goto}`);
+    if (sec) sec.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  });
   body.addEventListener('click', (e) => {
+    const d = e.target.closest('[data-drill]');
+    if (d && st) { toggleStatsDrill(d, st); return; }
     const t = e.target.closest('[data-title]');
-    if (t) openShowDetails(t.dataset.title);
+    if (t) { statsTip.hide(); openShowDetails(t.dataset.title); }
   });
   modal.querySelector('.modal-close').onclick = () => modal.remove();
   modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
   paint();
   mountModal(modal);
+  // registerModal ha gia' avvolto remove() per restituire il focus: qui si
+  // aggiunge la pulizia del suggerimento, che vive in <body>.
+  const removeModal = modal.remove;
+  modal.remove = () => { statsTip.destroy(); removeModal(); };
+  setTimeout(() => body.classList.remove('is-entering'), 2400);
   if (navigator.onLine) {
     status.textContent = 'Aggiorno i dati TMDB…';
     prefetchDetails().catch(() => {}).then(() => { if (document.body.contains(modal)) paint(); });

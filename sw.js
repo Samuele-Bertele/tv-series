@@ -1,6 +1,17 @@
 // TVTRACKER — service worker
 // Va posizionato nella stessa cartella di index.html (la registrazione usa './sw.js')
 //
+// [v22] Statistiche ridisegnate ("Osservatorio"): Nucleo con anello del tempo
+// e un raggio per serie (lettore al centro, frecce e Invio da tastiera, doppio
+// tocco su telefono), spettro dei voti e decenni a colonne che aprono le serie,
+// impronta a cinque assi con la serie sovrapposta, dispersione tu/TMDB,
+// diario con cursore sui mesi, generi/reti/tag che mostrano le serie,
+// suggerimento a comparsa in <body>. Unbounded caricato da 200 (pesi sottili).
+// Corretti il banner offline (torna a usare l'attributo hidden) e il
+// sottotitolo, che a uno screen reader suonava "3 serie1 categoria".
+// Tolto run.js dalla radice (copia vecchia dei test, caricata per sbaglio).
+// Cambiati app.js, styles.css, index.html, sw.js, tests/run.js, README.md.
+//
 // [v21] Ritocco grafico e drag and drop a Pointer Events (anche su touch). Ritocco grafico: niente piu' anello rosso attorno alle modali, riquadri
 // delle statistiche a tre colonne con numeri piu' grandi, nota sulle serie con
 // visioni a 0 in categorie numerate (scarto fra numerino e "Serie viste"),
@@ -138,7 +149,7 @@
 // Ora l'HTML resta network-first (deve poter cambiare subito), mentre
 // styles.css e app.js passano dal ramo cache-first: si scaricano una volta sola
 // e cambiano solo quando cambia VERSION.
-const VERSION = 'v21';
+const VERSION = 'v22';
 const CACHE = `tvtracker-${VERSION}`;
 
 // [v18] Se notify-core.js manca (deploy incompleto) il worker deve comunque
