@@ -5,15 +5,18 @@ Libreria e gestore di serie TV. App web statica (PWA), senza build: si apre
 
 ## Funzioni
 
-- **Riprendi da qui**: le serie in corso con il prossimo episodio e un pulsante per segnarlo visto
+- **Riprendi da qui**: le serie in corso con il prossimo episodio e un pulsante per segnarlo visto, la **fine prevista** al tuo ritmo ("la finisci verso il 21 dic") e le **serie ferme** da tre settimane, con due scelte: metterle da parte o tenerle
+- **Vetrina** (v23): nove schede da guardare. Rewind dell'anno (con l'immagine verticale da condividere), calendario delle visioni giorno per giorno, linea del tempo delle serie nella storia della TV, muro delle locandine per colore, costellazione degli attori che ritornano, DNA dei gusti, generi contro il pubblico, passaporto (paesi e lingue), "Indovina la serie" con le locandine sfocate
 - Categorie riordinabili con drag & drop, vista griglia o lista con filtri e ordinamento
 - Voto per cast, trama, ambientazione, colonna sonora e coinvolgimento, con media e confronto con TMDB
 - **Voto per stagione**: gli stessi cinque assi, stagione per stagione, facoltativi e separati dal voto della serie
 - Scheda dettagli con trailer, cast, trama, stagioni e disponibilità streaming
 - Calendario delle prossime uscite
 - **Notifiche personalizzate**, anche ad app chiusa (Android, app installata): episodi in uscita (debutti, ritorni e finali con un testo proprio, "sei in pari" o "ti mancano N episodi"), "L'hai visto?" con il pulsante per segnarlo, nuove stagioni e date di debutto, serie concluse o cancellate, episodi da recuperare, riepilogo della settimana, numero sull'icona dell'app. Si regolano da ⋮ > Notifiche, con anteprima dal vivo sulle tue serie
-- Tempo di visione, diario di visione, avanzamento episodio per episodio con checklist per stagione
-- **Statistiche**: serie viste e visioni totali con i rewatch (2 serie viste 3 volte = 2 serie, 6 visioni), tempo visto, rimasto e in lista d'attesa (rewatch a parte), stato delle serie su TMDB, distribuzione dei voti, confronto con TMDB, generi e reti con voto medio, decenni, diario mensile, categorie
+- Tempo di visione, diario di visione, avanzamento episodio per episodio con checklist per stagione; dalla v23 ogni spunta ha la sua data
+- **Tipo di categoria** scelto dal pulsante sull'intestazione (in corso, lista d'attesa, in futuro, serie viste): rinominare una categoria non ne cambia più il comportamento
+- **Dati orfani**: voti e diario di serie tolte dalla libreria, da riaggiungere o cancellare (menu ⋮)
+- **Statistiche** ("Osservatorio", v22): in apertura il **Nucleo**, un anello con il tempo (visto, rewatch, resta, lista d'attesa) e attorno un raggio per ogni serie vista o in corso, lungo quanto il tempo che ci hai passato e colorato col voto; il centro legge la serie o il pezzo d'anello indicato (mouse, tocco, frecce da tastiera), un clic apre la scheda, l'unità passa da ore a giorni a settimane. Poi serie viste e visioni totali con i rewatch (2 serie viste 3 volte = 2 serie, 6 visioni), episodi e stagioni, spettro dei voti a colonne che mostrano le serie di quella fascia, impronta a cinque assi con sopra la serie su cui passi, dispersione tuo voto / voto TMDB, generi, reti, decenni e tag che si aprono sulle serie, diario degli ultimi 12 mesi con cursore, stato su TMDB, categorie
 - **Account**: da ospite i dati restano su questo dispositivo; con l'accesso (anonimo o Google) la libreria si sincronizza
 - **Ricerca unificata**: un solo campo filtra la libreria e, da 3 caratteri, propone sotto le serie TMDB che non hai ancora
 - **Tag** liberi per serie, con filtro nella vista lista e ricerca
@@ -37,6 +40,8 @@ Libreria e gestore di serie TV. App web statica (PWA), senza build: si apre
 | `notify-core.js` | Motore delle notifiche, condiviso: lo caricano sia `index.html` sia `sw.js` |
 | `badge-96.png` | Icona monocromatica della barra di stato Android per le notifiche |
 | `manifest.json` | Manifest PWA |
+| `fonts/` | Sora e Unbounded (variabili, woff2) con le licenze OFL: serviti dal sito, non da Google Fonts |
+| `vendor/fontawesome/` | Font Awesome Free 6.4.0, solo base + solid, con la licenza: servito dal sito, non da cdnjs |
 | `data/default-data.json` | Categorie **vuote**: punto di partenza dei nuovi account e del Reset fatto da dentro un account |
 | `data/Samuele-data.json` | Libreria di partenza dello scomparto **ospite** (formato backup v2): primo avvio e Reset da ospite |
 | `firestore.rules` | Regole di sicurezza Firestore (**da applicare**, vedi sotto) |
@@ -62,7 +67,7 @@ struttura se ne accorge.
 
 ## Notifiche
 
-Il motore sta in `notify-core.js` ed e' **lo stesso file** per la pagina (che
+Il motore sta in `notify-core.js` ed è **lo stesso file** per la pagina (che
 lo carica con un `<script>` prima di `app.js` e lo trova come `window.TVNotify`)
 e per il service worker (`importScripts`). Pagina aperta e controllo in
 background decidono quindi allo stesso modo, con gli stessi testi.
@@ -83,14 +88,14 @@ la toglie da tutti gli avvisi; si riattiva dal pannello.
 **Ad app chiusa.** Il service worker ascolta l'evento `periodicsync`: Chrome lo
 concede solo all'app **installata** e decide da se' la frequenza (di solito ogni
 12-24 ore, in base a quanto la usi). Il giro interroga TMDB per le serie da
-controllare (al massimo 80, prima quelle in corso), salta se l'app e' aperta e
+controllare (al massimo 80, prima quelle in corso), salta se l'app è aperta e
 visibile e rispetta il silenzio notturno (23-8). **Su iPhone/iPad e su Firefox
 questo evento non esiste**: gli avvisi arrivano quando apri l'app. Per averli
 anche li' ad app chiusa serve un server push (`functions/index.js`, piano Blaze):
-il service worker ha gia' il gestore `push`, con la stessa veste grafica.
+il service worker ha già il gestore `push`, con la stessa veste grafica.
 
 **Stato.** Preferenze, fotografia compatta della libreria (titolo, id TMDB,
-tipo, ultimo episodio visto, ora dell'ultima spunta), stagioni gia' viste e
+tipo, ultimo episodio visto, ora dell'ultima spunta), stagioni già viste e
 registro degli avvisi stanno nella cache `tvtracker-notify` (Cache Storage),
 non in localStorage: il service worker localStorage non lo vede, e il registro
 deve essere uno solo, altrimenti lo stesso episodio arriverebbe due volte. Ogni
@@ -128,13 +133,13 @@ all'icona utente sia nel badge in alto:
 | **Ospite** (nessun accesso) | Solo in questo browser. Firestore non viene toccato. | Solo questo dispositivo |
 | **Accesso** (anonimo o Google) | `users/{uid}/tvtracker/{shows,ratings,watchdata}` | Sincronizzato |
 
-- **Accesso anonimo**: sincronizza, ma e' legato al singolo browser. Se esci non
+- **Accesso anonimo**: sincronizza, ma è legato al singolo browser. Se esci non
   c'e' modo di rientrare in quel profilo — l'app te lo chiede prima di procedere.
-- **Accesso Google**: se eri gia' entrato come anonimo, l'account viene
+- **Accesso Google**: se eri già entrato come anonimo, l'account viene
   *collegato* (`linkWithPopup`) invece di crearne uno nuovo. Se quel Google e'
-  gia' legato a un altro profilo l'app te lo dice e chiede conferma, invece di
+  già legato a un altro profilo l'app te lo dice e chiede conferma, invece di
   cambiare account in silenzio lasciando indietro la libreria dell'anonimo.
-  Se il popup e' bloccato (tipico nella PWA installata su iOS) si passa
+  Se il popup è bloccato (tipico nella PWA installata su iOS) si passa
   automaticamente a `signInWithRedirect`.
 - **Primo accesso**: `createEmptyUserDocs()` crea i documenti **vuoti**, con le
   sole categorie di `data/default-data.json`. Un account nuovo non eredita
@@ -153,32 +158,32 @@ regola:
 | **Ospite** | Ripristina la libreria personale | `data/Samuele-data.json` |
 | **Account** | Riparte vuoto | `data/default-data.json` |
 
-Il motivo e' che i due scomparti non hanno lo stesso proprietario. Quello ospite
-e' questo browser e basta: la sua libreria di riferimento e' quella versionata
-nel repo, e "riparti da capo" vuol dire tornare li'. Un account e' di chi ci ha
+Il motivo è che i due scomparti non hanno lo stesso proprietario. Quello ospite
+e' questo browser e basta: la sua libreria di riferimento è quella versionata
+nel repo, e "riparti da capo" vuol dire tornare li'. Un account è di chi ci ha
 fatto accesso: ripopolarlo con la lista di un altro sarebbe il bug corretto in
 v9, quando `default-data.json` era una libreria vera e chiunque premesse Reset
 si ritrovava in casa l'elenco del proprietario.
 
-A deciderlo e' sempre `storeScope`, in `loadStartingLibrary()` e in
+A deciderlo è sempre `storeScope`, in `loadStartingLibrary()` e in
 `resetData()`, mai il punto in cui la funzione viene chiamata. `GUEST_SEED_URL`
 compare in un solo posto, dentro `loadGuestSeed()`.
 
 Due dettagli che vale la pena non dimenticare:
 
 - **Voti e diario del file sono additivi.** `mergeSeedSideStores()` aggiunge solo
-  le chiavi che in questo browser non ci sono gia': un ripristino non cancella
+  le chiavi che in questo browser non ci sono già: un ripristino non cancella
   mai un voto messo dopo.
-- **`data/Samuele-data.json` e' la vetrina pubblica**: viene servito da GitHub
+- **`data/Samuele-data.json` è la vetrina pubblica**: viene servito da GitHub
   Pages e contiene anche voti e diario (e' un backup completo). Chiunque apra il
   sito senza accedere vede quella libreria; chi crea un account parte comunque
-  vuoto. Tutto cio' che ci metti dentro, date di visione comprese, e' leggibile
+  vuoto. Tutto cio' che ci metti dentro, date di visione comprese, è leggibile
   da chiunque.
 - **La vetrina si aggiorna da sola** (v16). Quando lo scomparto ospite viene
   riempito dal file, `markSeedApplied()` salva in `tvtracker:guest:seed`
   l'impronta del file e quella del contenuto. All'avvio
   `refreshGuestSeedIfPristine()` riscarica il file: se l'ospite non ha toccato
-  nulla e il file e' cambiato, passa alla versione nuova. Se l'ospite ha
+  nulla e il file è cambiato, passa alla versione nuova. Se l'ospite ha
   modificato anche solo un voto, la sua copia vince. Le copie di prima della
   v16 non hanno il timbro e non vengono toccate: per agganciarle basta un Reset.
 
@@ -189,8 +194,8 @@ Ogni identita' ha il suo scomparto in localStorage:
 Il passaggio da uno all'altro avviene in `applyScope()`, che va chiamata
 **prima** di attaccare i listener Firestore e che **azzera i timestamp**.
 
-Questo non e' un dettaglio cosmetico. I listener usano `remoteTs < localTs` per
-ignorare snapshot piu' vecchi di quello che si ha in locale: un confronto
+Questo non è un dettaglio cosmetico. I listener usano `remoteTs < localTs` per
+ignorare snapshot più vecchi di quello che si ha in locale: un confronto
 sensato *dentro* una identita', distruttivo *attraverso* due. Con le chiavi
 globali di prima bastava aver usato l'app da ospite di recente perche', al primo
 accesso, lo snapshot dell'account venisse scartato e il primo salvataggio ne
@@ -217,7 +222,7 @@ sola dentro `guest` da `migrateLegacyStorage()`, che gira prima di ogni lettura.
 
 Fino alla v9 esisteva `LEGACY_SHARED_SYNC`: da sloggati l'app sincronizzava su
 `/tvtracker/{shows,ratings,watchdata}`, tre documenti scrivibili **senza
-autenticazione** da chiunque conoscesse il project id (che e' pubblico, sta in
+autenticazione** da chiunque conoscesse il project id (che è pubblico, sta in
 `app.js`). Oltre al rischio ovvio, uscendo da un account la libreria privata
 finiva li' dentro. E' stato tolto, insieme al blocco corrispondente in
 `firestore.rules` e alla voce "Vedi lista pubblica", che aggiungeva una terza
@@ -268,9 +273,9 @@ tocca la palette, e averli separati vuol dire un punto solo da correggere.
 
 **Palette: due famiglie, non sette.** Fino alla v14 su una schermata si
 vedevano rosso del marchio, oro delle epopee, azzurro delle uscite, viola dei
-consigli e i quattro colori degli anelli voto. Ora: il **rosso** e' marchio e
+consigli e i quattro colori degli anelli voto. Ora: il **rosso** è marchio e
 azione (e l'episodio di oggi, l'unica riga delle uscite su cui si agisce),
-l'**oro** e' delle epopee e dei voti, i quattro colori degli anelli restano
+l'**oro** è delle epopee e dei voti, i quattro colori degli anelli restano
 perche' sono dati, non decorazione. `--info-*` e `--rec-*` esistono ancora ma
 sono grigi quasi neutri: la gerarchia di uscite e consigli la fanno tipografia e
 spazio. Un test controlla che restino neutri (scarto R/G/B <= 28), non il valore
@@ -278,7 +283,7 @@ esatto: se un giorno si vuole ricolorare, il test dice perche' era stato tolto.
 
 **Una sola filettatura.** La riga-gradiente in cima esiste solo su `.top-bar`.
 Era anche su epopee, uscite, consigli, card delle statistiche e card leggenda:
-lo stesso accento sei volte e' una cornice, non un accento.
+lo stesso accento sei volte è una cornice, non un accento.
 
 **Oro come colore del testo.** Si usano `--gold-text` o `--gold-text-soft`,
 **mai** `rgba(var(--gold-rgb), x)`: l'alpha spegne anche il contrasto, e a
@@ -303,8 +308,34 @@ finita esattamente in quel modo — al click non si vedeva niente, perché
 `.top-bar { overflow: hidden }` la tagliava. Se ti serve un pannello, passa da
 `openFloatingMenu`, che lo monta in `<body>` con `position: fixed`.
 
+**Statistiche (v22).** Il calcolo sta tutto in `computeStatistics`, il disegno
+in `renderStatisticsBody` e nei suoi pezzi (`renderNucleus`, `renderRadar`,
+`renderScatter`, `renderDiary`, `statsPillars`...), i gestori in `wire*`.
+Quattro regole:
+
+- **Niente stile inline oltre ai dati.** Nei template delle statistiche
+  `style=""` porta solo `width`, `height` o `flex-grow` di una barra; le forme
+  sono SVG con attributi geometrici e i colori arrivano dalle classi `stx-`,
+  cioe' dai token. Un test lo controlla su tutti i pezzi di disegno.
+- **Il suggerimento a comparsa è uno solo e vive in `<body>`** (`statsTip`,
+  `position: fixed`), per la stessa ragione dei menu: dentro la modale lo
+  taglierebbe lo scorrimento. Alla chiusura della modale sparisce.
+- **L'ingresso animato avviene una volta.** `.stx-body.is-entering` si toglie
+  dopo l'ingresso: un filtro o l'arrivo dei dati TMDB ridisegnano senza
+  rianimare. Il quadrante che ruota è un `<div>` a parte (si muove sul
+  compositore, senza ridisegnare l'SVG che ha il filtro di sfocatura); con
+  `prefers-reduced-motion` non si muove nulla.
+- **Ogni numero che si apre ha i suoi titoli.** `computeStatistics` porta con
+  se' i titoli dietro ai conteggi (`orbit`, `genres/networks/decades/tags[...].titles`,
+  `distTitles`, `months[].finishedTitles`); il disegno li registra in
+  `st.ui.drill` e `toggleStatsDrill` li mostra come pulsanti `data-title`, che
+  aprono la scheda come ogni altro titolo delle statistiche.
+
+Il fondo nero vero (`--stx-void`) esiste solo nella modale delle statistiche:
+sugli OLED fa leggere i dati come luce. Il resto dell'app resta su `--bg`.
+
 **Voto per stagione.** Vive in `ratingsData[titolo].seasons = { "1": {...5 assi,
-average, savedAt}, ... }`, cioe' dentro uno store che esiste gia': backup,
+average, savedAt}, ... }`, cioe' dentro uno store che esiste già: backup,
 import e Firestore lo portano con se' senza modifiche. Tre regole:
 
 - **Il voto della serie si legge solo con `ratingOf(titolo)`**, e i titoli
@@ -332,45 +363,68 @@ Nel fuzzy le parole di una o due lettere del titolo non contano come
 "contenute" nella parola cercata: prima "crime" trovava "I Simpson" (per la
 "i") e "pilota" trovava "Il trono di spade".
 
-**Service worker e terze parti.** Font, Font Awesome e SDK Firebase passano da
-`isPinnedAsset()`, in stale-while-revalidate, **risposte opache comprese**: si
-caricano con `<link>`/`<script>` senza `crossorigin`, quindi arrivano come
-risposte opache con `res.ok === false`, e fino alla v14 nessuna veniva salvata.
-Non si aggiunge `crossorigin` ai tag per lo stesso motivo delle locandine: se
-una CDN smettesse di mandare l'header CORS, la risorsa sparirebbe del tutto.
-Firestore e l'autenticazione restano fuori dalla cache. Se cambi la versione di
-una di quelle librerie (font e icone in `index.html`, l'SDK Firebase in
-`FIREBASE_SDK_VERSION` dentro `app.js`), l'URL nuovo viene salvato da solo; il
-vecchio sparisce al successivo `VERSION`.
+**Service worker e terze parti.** Dalla v23 caratteri e icone sono file del sito
+(`fonts/`, `vendor/fontawesome/`) e passano dal ramo cache-first come
+`styles.css`: aprendo l'app nessun indirizzo IP finisce a Google Fonts o a
+cdnjs, e il primo disegno non aspetta un server esterno. Resta in
+`isPinnedAsset()` solo l'SDK Firebase, in stale-while-revalidate, **risposte
+opache comprese**: si carica con `<script>` senza `crossorigin`, quindi arriva
+come risposta opaca con `res.ok === false`. Non si aggiunge `crossorigin` per lo
+stesso motivo delle locandine: se la CDN smettesse di mandare l'header CORS, la
+libreria sparirebbe del tutto. Firestore e l'autenticazione restano fuori dalla
+cache. Se cambi la versione dell'SDK (`FIREBASE_SDK_VERSION` dentro `app.js`)
+l'URL nuovo viene salvato da solo; il vecchio sparisce al successivo `VERSION`.
+
+**Tipo di categoria (v23).** Si legge solo con `categoryTypeOf(cat)`, e con le
+due scorciatoie `isWatchingCat(cat)` e `isNumberedCat(cat)`. Un tipo scelto
+dall'utente (`cat.typeChosen`) non viene ricalcolato da `ensureSchema()`; senza
+scelta si deduce dal nome come prima. **Nessun controllo sul nome della
+categoria fuori da `CATEGORY_TYPE_RULES`**: un test lo verifica.
+
+**Data delle spunte (v23).** `watchData[titolo].watchedAt = { "1x3": "AAAA-MM-GG" }`,
+scritta da `markEpisode`/`markSeason` (data locale) e tolta insieme alla
+spunta. Vive in uno store già esportato: backup, importazione e Firestore la
+portano senza modifiche. Gli episodi spuntati prima della v23 non hanno data:
+`viewingDays()` li distribuisce fra inizio e fine nel diario e li segna come
+stima, e ogni scheda che la usa lo dice.
+
+**Vetrina (v23).** Una modale con un elenco di schede (`role="tablist"`) e un
+pannello che scorre da solo; ogni scheda è una funzione `render(panel, ctx)`
+in `VTR_PANELS` che puo' restituire una funzione di pulizia (il gioco ferma il
+suo timer e il gestore dei tasti). Valgono le regole delle statistiche: forme
+SVG con attributi, colori dalle classi e quindi dai token, suggerimento a
+comparsa in `<body>` (`statsTip`) distrutto alla chiusura. Il paese d'origine
+(`origin_country`) entra nei dettagli dalla v23: per le serie scaricate prima
+il Passaporto offre "Completa i paesi", sei richieste TMDB alla volta.
 
 **Avvio e dati aggiornati (v17).** Tre regole, ognuna nata da un caso concreto
 di "il sito ci mette tanto a mostrare gli episodi nuovi":
 
-- **Si disegna sempre prima dai dati locali.** L'SDK Firebase non e' piu' un
+- **Si disegna sempre prima dai dati locali.** L'SDK Firebase non è più un
   `<script>` sincrono nell'`<head>`: lo carica `loadFirebaseSdk()` dopo il primo
   `render()`. La pagina si apre nell'ultimo scomparto usato (`initialScope()`,
   chiave `tvtracker-last-scope`), purche' abbia dati su questo browser, cosi'
-  chi usa un account non vede prima la libreria dell'ospite. Un account gia'
+  chi usa un account non vede prima la libreria dell'ospite. Un account già
   sincronizzato qui non fa la `get()` di controllo prima dei listener.
-- **La cache dei dettagli TMDB e' stale-while-revalidate.** Ogni voce ha l'ora
+- **La cache dei dettagli TMDB è stale-while-revalidate.** Ogni voce ha l'ora
   di download vera (`detailsFetchedAt`), non riscritta a ogni salvataggio. Al
   caricamento si usano tutte, anche vecchie; `refreshStaleDetails()` riscarica
   in background quelle scadute secondo `detailsMaxAge()` (2 ore per le serie in
   "Sto guardando", 24 per quelle in onda, 14 giorni per le finite; sempre se il
-  "prossimo episodio" e' gia' uscito), prima le serie in corso e quelle con un
+  "prossimo episodio" è già uscito), prima le serie in corso e quelle con un
   episodio in calendario. Parte all'avvio, al ritorno in primo piano e ogni ora.
   **Ogni dato TMDB entra in cache da `storeDetails()`**, che decide se e'
-  cambiato qualcosa di visibile (`detailsVersion`): e' quello che fa ridisegnare.
+  cambiato qualcosa di visibile (`detailsVersion`): è quello che fa ridisegnare.
 - **Ridisegni non richiesti dall'utente passano da `scheduleRender()`**
   (snapshot Firestore, dettagli arrivati), che li raggruppa. I gesti
   dell'utente chiamano `render()` direttamente.
 
-**Timestamp della libreria.** `saveData()` alza `localDataTimestamp` ed e' per
+**Timestamp della libreria.** `saveData()` alza `localDataTimestamp` ed è per
 le modifiche dell'utente. I campi che l'app ricava da sola (id, tag, tipo di
 categoria, tmdbId, seasons_count, locandina) si salvano con `saveDerivedData()`,
 che **non** lo alza: altrimenti il solo riempimento all'avvio rende il locale
-"piu' recente" del cloud e lo snapshot con le modifiche fatte sul telefono viene
-scartato. Quando uno snapshot e' piu' vecchio del locale e diverso, il locale
+"più recente" del cloud e lo snapshot con le modifiche fatte sul telefono viene
+scartato. Quando uno snapshot è più vecchio del locale e diverso, il locale
 viene rimandato su (era una modifica che non era mai arrivata al cloud).
 
 **Backup.** `exportToFile` scrive `{version, data, ratings, watch}`. Se aggiungi
@@ -406,17 +460,22 @@ npm install
 npm test
 ```
 
-`tests/run.js` esegue 386 controlli in ventitre gruppi: ambito dei dati per
+`tests/run.js` esegue 480 controlli in ventinove gruppi: ambito dei dati per
 identita', guardie di sincronizzazione, autenticazione, regole Firestore,
 ricerca unificata, design system (nessun colore scritto a mano fuori da
 `:root`, famiglie informazione/consigli neutre, nessun testo dorato con alpha,
 nessuna classe CSS morta), gerarchia e semantica (`<header>`, `<h1>`, `<main>`,
 intestazioni di categoria come `<h2><button>`), struttura del progetto,
 conformita' legale, libreria di partenza, voto per stagione. In jsdom: un
-accesso partendo da una libreria ospite piu' recente, il primo avvio da ospite
+accesso partendo da una libreria ospite più recente, il primo avvio da ospite
 il flusso completo del voto per stagione (modale, selettore, salvataggi,
 render di una voce senza voto della serie, import in unione), la ricerca sulle
-sezioni fisse e la deduplica dei consigli. Il service worker viene eseguito in
+sezioni fisse e la deduplica dei consigli; nelle statistiche, i raggi del
+Nucleo, le frecce da tastiera, il cambio di unita', lo spettro e i generi che
+si aprono sulle serie e l'impronta che mostra la serie in classifica; dalla
+v23 il tipo di categoria scelto, la data delle spunte, ritmo e serie ferme, i
+dati orfani con Annulla, il calendario esatto e stimato, il Rewind e ognuna
+delle nove schede della Vetrina. Il service worker viene eseguito in
 una sandbox `vm` con `caches` e `fetch` finti: si verifica cosa finisce in cache
 e cosa arriva offline, non solo che il codice contenga certe righe. Il gruppo 12
 apre il sito con una cache dei dettagli di due giorni prima e controlla che
@@ -437,7 +496,7 @@ relativo verifica solo il formato.)
 **Dove stanno i file.** `run.js` va in `tests/`, `index.js` della Cloud
 Function in `functions/`: `package.json` e il test stesso si aspettano quei
 percorsi. Nella v14 erano finiti tutti e due nella radice — probabilmente
-caricando i file uno per uno — e `npm test` non partiva piu'. Nel frattempo una
+caricando i file uno per uno — e `npm test` non partiva più. Nel frattempo una
 modifica a mano aveva tolto una virgola a `Samuele-data.json`: il primo avvio
 ripiegava in silenzio sulle categorie vuote, e il test che l'avrebbe detto non
 girava.
@@ -450,11 +509,6 @@ girava.
   `show.id` ora esiste ed è stabile: il passaggio è possibile, ma va fatto in
   un'unica volta su tutti i punti di lettura — farlo a metà rende voti e diario
   invisibili pur restando salvati.
-- **Semantica delle categorie.** `cat.type` esiste ed è quello che usano gli
-  stati vuoti e la ricerca globale, ma viene *derivato dal nome* a ogni
-  `ensureSchema()`: rinominare "Sto guardando" in "In corso" ne cambia ancora il
-  comportamento. Per renderlo davvero indipendente servirebbe un selettore del
-  tipo nell'interfaccia, e smettere di ricalcolarlo.
 - **Render completo ad ogni modifica.** `doRender` ricostruisce tutto il DOM,
   listener compresi, anche per cambiare un singolo valore. Con librerie grandi
   conviene passare alla delega degli eventi su `categoriesContainer`. Un tentativo
@@ -466,10 +520,9 @@ girava.
   render esterno di 400 ms, che era il caso peggiore concreto.
 - **Notifiche ad app chiusa su iPhone.** Su Android (app installata) arrivano
   dal service worker con `periodicsync`; su iOS quell'evento non esiste e serve
-  un server push. `functions/index.js` e' lo scheletro, **non collegato**: vedi
+  un server push. `functions/index.js` è lo scheletro, **non collegato**: vedi
   il commento in testa al file per cosa manca.
-- **Voti e diario orfani** (vedi sotto) e **chiave TMDB in chiaro** restano i due
-  debiti aperti più concreti.
+- **Chiave TMDB in chiaro** resta il debito aperto più concreto.
 - **Colore dominante delle locandine.** Il CDN di TMDB serve
   `Access-Control-Allow-Origin` solo quando la richiesta porta l'header
   `Origin`; il `<img>` della card non lo manda, e la variante senza header
@@ -480,9 +533,8 @@ girava.
   l'header manca davvero l'immagine non si vedrebbe più: perdere l'alone è meno
   grave che perdere la locandina.
 - **Voti e diario orfani.** Eliminando una serie, `ratingsData[titolo]` e
-  `watchData[titolo]` restano in localStorage e su Firestore per sempre. È voluto
-  (riaggiungendo la serie ritrovi il voto) ma non c'è modo di vederli né di
-  ripulirli, quindi crescono in silenzio.
+  `watchData[titolo]` restano (riaggiungendo la serie ritrovi il voto). Dalla v23
+  si vedono e si cancellano dal menu ⋮ > Dati orfani, con Annulla.
 - **Chiave TMDB e regole Firestore.** Vedi la sezione Sicurezza qui sopra:
   entrambe sono ancora da sistemare.
 
@@ -494,10 +546,8 @@ Non è stato fatto in questo giro, in ordine di utilità:
   puramente client-side qualsiasi chiave è estraibile, ma in un repo pubblico è
   anche indicizzabile. Un Netlify/Cloudflare Function che la tenga lato server
   chiude la questione.
-- **Modularizzazione di `app.js`.** Sono ~5.300 righe in un unico scope globale.
+- **Modularizzazione di `app.js`.** Sono ~8.300 righe in un unico scope globale.
   Si può passare a moduli ES (`<script type="module">`) senza introdurre un
   build step: `state.js`, `sync.js`, `auth.js`, `tmdb.js`, `render/`, `modals/`.
 - **Bump automatico di `VERSION`.** Resta manuale ed è l'unico passo che, se
   dimenticato, rompe tutto in silenzio. Basta un hook pre-commit.
-- **Pulizia di voti e diario orfani.** Eliminando una serie restano in memoria
-  per sempre, per scelta, ma non c'è modo di vederli né di ripulirli.

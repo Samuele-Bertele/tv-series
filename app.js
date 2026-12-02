@@ -40,6 +40,22 @@ const categoryType = (name) => {
   return hit ? hit[0] : 'custom';
 };
 
+// [v23] Il tipo si puo' scegliere dal menu della categoria (typeChosen): da quel
+// momento il nome non conta piu', e rinominare "Sto guardando" in "In corso"
+// non le toglie Riprendi da qui, le date del diario e le notifiche. Senza una
+// scelta resta quello dedotto dal nome, come prima. E' l'unico punto di
+// lettura: nessun controllo sul nome deve sopravvivere fuori da qui.
+const CATEGORY_TYPES = ['watching', 'todo', 'future', 'custom'];
+const categoryTypeOf = (cat) => {
+  if (!cat) return 'custom';
+  if (cat.typeChosen && CATEGORY_TYPES.includes(cat.type)) return cat.type;
+  return categoryType(cat.name);
+};
+const isWatchingCat = (cat) => categoryTypeOf(cat) === 'watching';
+// Le categorie "di lavoro" (in corso, lista d'attesa, futuro) non entrano nella
+// numerazione globale delle card, ne' nell'estrazione di una serie da votare.
+const isNumberedCat = (cat) => categoryTypeOf(cat) === 'custom';
+
 // Idempotente: si puo' chiamare a ogni avvio, dopo un'importazione e dopo uno
 // snapshot remoto. Ritorna true se ha cambiato qualcosa (quindi vale la pena
 // salvare).
@@ -49,7 +65,8 @@ const ensureSchema = () => {
   for (const cat of data) {
     if (!cat || !Array.isArray(cat.shows)) continue;
     if (!cat.id) { cat.id = generateId(); changed = true; }
-    const t = categoryType(cat.name);
+    // Un tipo scelto dall'utente non si ricalcola dal nome.
+    const t = categoryTypeOf(cat);
     if (cat.type !== t) { cat.type = t; changed = true; }
     for (const show of cat.shows) {
       if (!show) continue;
@@ -215,9 +232,8 @@ const saveCollapsed = () => {
   catch (e) { console.warn('Impossibile salvare le categorie chiuse:', e); }
 };
 
-// Categorie che non partecipano alla numerazione globale delle card.
-// Era duplicata in doRender e in printList: due copie da tenere allineate a mano.
-const UNNUMBERED_CATS = ['sto guardando', 'da vedere'];
+// [v23] Le categorie che non partecipano alla numerazione globale delle card
+// si riconoscono dal tipo (isNumberedCat, in cima al file), non piu' dal nome.
 
 // Etichette abbreviate del tooltip sull'anello del voto. Erano ridefinite dentro
 // il ciclo di rendering, quindi ricreate una volta per card ad ogni render.
@@ -283,10 +299,12 @@ const stopLoading = () => { loadingCount = Math.max(0, loadingCount - 1); if (!l
 // ==================== BANNER OFFLINE ====================
 // [PERF] quando siamo offline evitiamo di lanciare fetch destinate a fallire:
 // usato più avanti da prefetchDetails.
+// [v22] Con l'attributo hidden, come dice index.html: lo style.display scritto
+// qui scavalcava hidden, e il test che lo controlla era rosso dalla v20.
 const updateOfflineBanner = () => {
   const banner = document.getElementById('offlineBanner');
   if (!banner) return;
-  banner.style.display = navigator.onLine ? 'none' : 'flex';
+  banner.hidden = navigator.onLine;
 };
 window.addEventListener('online', updateOfflineBanner);
 window.addEventListener('offline', updateOfflineBanner);
@@ -890,7 +908,7 @@ const detailsSignature = (d) => d ? JSON.stringify([
 // e ogni due settimane si ripresenterebbe la raffica di 150 richieste.
 const freshnessJitter = (title) => 0.8 + (parseInt(hashString(String(title)), 16) % 401) / 1000;
 
-const isWatchingTitle = (title) => data.some(c => isWatchingCat(c.name) && c.shows.some(s => s.title === title));
+const isWatchingTitle = (title) => data.some(c => isWatchingCat(c) && c.shows.some(s => s.title === title));
 
 // Quanto puo' invecchiare una voce prima di andare riscaricata.
 const detailsMaxAge = (title, d) => {
@@ -1115,8 +1133,6 @@ const findShowRef = (title) => {
   return null;
 };
 
-const isWatchingCat = (name) => (name || '').toLowerCase().includes('sto guardando');
-
 // [2] Tracciamento automatico: si attiva SOLO quando una serie viene spostata
 // esplicitamente (drag&drop o menu "Sposta in...") da/verso la categoria "Sto guardando".
 // Le serie già presenti in una categoria (comprese quelle già in "Sto guardando" o già
@@ -1125,8 +1141,8 @@ const isWatchingCat = (name) => (name || '').toLowerCase().includes('sto guardan
 // così un Reset dell'elenco serie non le cancella.
 const trackWatchTransition = (show, srcCat, dstCat) => {
   if (!show || !srcCat || !dstCat) return;
-  const wasWatching = isWatchingCat(srcCat.name);
-  const willWatch = isWatchingCat(dstCat.name);
+  const wasWatching = isWatchingCat(srcCat);
+  const willWatch = isWatchingCat(dstCat);
   if (wasWatching === willWatch) return;
   const today = new Date().toISOString().slice(0, 10);
   const entry = watchData[show.title] = watchData[show.title] || {};
@@ -1212,11 +1228,29 @@ const watchedKeysOf = (title) => {
   return Array.isArray(w.watchedEpisodes) ? w.watchedEpisodes : derivedWatchedKeys(title);
 };
 
+// [v23] Data (locale, AAAA-MM-GG) di ogni spunta, in watchData[titolo].watchedAt
+// = { "1x3": "2026-12-02" }. Vive in uno store che esiste gia': backup,
+// importazione e Firestore la portano senza modifiche. Gli episodi spuntati
+// prima della v23 non hanno data: le statistiche li stimano dal diario
+// (inizio e fine della serie) e lo dicono.
+const localIsoDate = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const stampEpisode = (w, key, watched, today) => {
+  if (watched) {
+    w.watchedAt = w.watchedAt || {};
+    if (!w.watchedAt[key]) w.watchedAt[key] = today;
+  } else if (w.watchedAt) {
+    delete w.watchedAt[key];
+    if (!Object.keys(w.watchedAt).length) delete w.watchedAt;
+  }
+};
+
 const markEpisode = (title, season, episode, watched) => {
   const w = watchData[title] = watchData[title] || {};
   const list = new Set(watchedKeysOf(title));
   const key = epKey(season, episode);
   if (watched) list.add(key); else list.delete(key);
+  stampEpisode(w, key, watched, localIsoDate());
   w.watchedEpisodes = [...list];
   const last = lastWatchedEpisode(w.watchedEpisodes);
   w.currentSeason = last?.season ?? 1;
@@ -1230,9 +1264,11 @@ const markEpisode = (title, season, episode, watched) => {
 const markSeason = (title, seasonNumber, episodeCount, watched) => {
   const w = watchData[title] = watchData[title] || {};
   const list = new Set(watchedKeysOf(title));
+  const today = localIsoDate();
   for (let e = 1; e <= episodeCount; e++) {
     const key = epKey(seasonNumber, e);
     if (watched) list.add(key); else list.delete(key);
+    stampEpisode(w, key, watched, today);
   }
   w.watchedEpisodes = [...list];
   const last = lastWatchedEpisode(w.watchedEpisodes);
@@ -1536,8 +1572,14 @@ const buildMenuButton = (item) => {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'floating-menu-item' + (item.danger ? ' danger' : '');
-  b.setAttribute('role', 'menuitem');
-  b.innerHTML = `${item.icon ? `<i class="fas ${item.icon}" aria-hidden="true"></i>` : '<span class="floating-menu-icon-slot"></span>'}<span>${escapeHtml(item.label)}</span>`;
+  // [v23] Voci a scelta singola (tipo di categoria): radio con la spunta.
+  const isRadio = typeof item.checked === 'boolean';
+  b.setAttribute('role', isRadio ? 'menuitemradio' : 'menuitem');
+  if (isRadio) b.setAttribute('aria-checked', String(item.checked));
+  const icon = isRadio ? (item.checked ? 'fa-check' : null) : item.icon;
+  b.innerHTML = `${icon ? `<i class="fas ${icon}" aria-hidden="true"></i>` : '<span class="floating-menu-icon-slot"></span>'}${item.hint
+    ? `<span class="floating-menu-label">${escapeHtml(item.label)}<small class="floating-menu-hint">${escapeHtml(item.hint)}</small></span>`
+    : `<span>${escapeHtml(item.label)}</span>`}`;
   if (item.disabled) { b.disabled = true; }
   return b;
 };
@@ -2134,6 +2176,9 @@ const fetchShowDetails = async (title, knownId = null, { force = false, urgent =
         genre_names: details.genres?.map(g=>g.name) || [],
         seasons: filteredSeasons, status: details.status||'Sconosciuto',
         networks: details.networks?.map(n=>n.name).join(', ')||'N/A',
+        // [v23] Per il Passaporto della Vetrina.
+        origin_country: Array.isArray(details.origin_country) ? details.origin_country : [],
+        original_language: details.original_language || null,
         episode_run_time: details.episode_run_time?.length ? details.episode_run_time : [42],
         next_episode_to_air: slimEpisode(details.next_episode_to_air),
         // [v18] Le notifiche "L'hai visto?" e il conto degli episodi da
@@ -2906,15 +2951,139 @@ const advanceEpisode = async (title) => {
   await render(); // aggiorna sia questa sezione sia la mini barra sulla card
 };
 
+// ==================== [v23] RITMO, FINE PREVISTA, SERIE FERME ====================
+// Tutto calcolato dai dati che ci sono gia': episodi spuntati (con la loro data
+// dalla v23), inizio nel diario, prossimo e ultimo episodio usciti su TMDB.
+const DAY_MS = 86400000;
+const parseIsoDay = (iso) => {
+  if (!iso) return null;
+  const d = new Date(String(iso).slice(0, 10) + 'T00:00:00');
+  return isNaN(d) ? null : d;
+};
+
+// Ultimo episodio uscito. Senza last_episode_to_air si usa il prossimo in
+// calendario (tutto quello che viene prima e' uscito); senza nessuno dei due
+// si considerano usciti tutti gli episodi elencati.
+const airedLimitOf = (d) => {
+  const last = d?.last_episode_to_air;
+  if (last?.season_number) return { s: last.season_number, e: last.episode_number || 0 };
+  const next = d?.next_episode_to_air;
+  if (next?.season_number) return { s: next.season_number, e: (next.episode_number || 1) - 1 };
+  return null;
+};
+const isAiredEp = (lim, s, e) => !lim || s < lim.s || (s === lim.s && e <= lim.e);
+
+const PACE_WINDOW_DAYS = 28;
+const paceOf = (title) => {
+  const d = showDetailsCache.get(title);
+  if (!d?.seasons?.length) return null;
+  const w = watchData[title] || {};
+  const watched = new Set(watchedKeysOf(title));
+  const lim = airedLimitOf(d);
+  let airedLeft = 0, unaired = 0;
+  for (const season of d.seasons) {
+    for (let e = 1; e <= (season.episode_count || 0); e++) {
+      if (watched.has(epKey(season.season_number, e))) continue;
+      if (isAiredEp(lim, season.season_number, e)) airedLeft++; else unaired++;
+    }
+  }
+  const today = startOfToday();
+  const dated = Object.entries(w.watchedAt || {})
+    .filter(([k]) => watched.has(k)).map(([, iso]) => parseIsoDay(iso)).filter(Boolean);
+  const recent = dated.filter(x => today - x <= PACE_WINDOW_DAYS * DAY_MS);
+  // Ritmo: prima gli episodi con data delle ultime quattro settimane; se non
+  // bastano, tutti quelli spuntati dall'inizio nel diario. Mai su meno di una
+  // settimana, altrimenti due episodi ieri farebbero "due al giorno".
+  let perDay = null, basis = null;
+  if (recent.length >= 2) {
+    const first = Math.min(...recent.map(x => x.getTime()));
+    perDay = recent.length / Math.max(7, Math.round((today - first) / DAY_MS) + 1);
+    basis = 'recent';
+  } else {
+    const start = parseIsoDay(w.startedAt);
+    if (start && watched.size >= 2) {
+      perDay = watched.size / Math.max(7, Math.round((today - start) / DAY_MS) + 1);
+      basis = 'start';
+    }
+  }
+  let eta = null, etaDays = null;
+  if (airedLeft > 0 && perDay > 0) {
+    etaDays = Math.ceil(airedLeft / perDay);
+    eta = new Date(today.getTime() + etaDays * DAY_MS);
+  }
+  const lastActivity = Math.max(w.lastMarkedAt || 0, ...dated.map(x => x.getTime()), parseIsoDay(w.startedAt)?.getTime() || 0) || null;
+  return { airedLeft, unaired, perDay, basis, eta, etaDays, caughtUp: airedLeft === 0, lastActivity };
+};
+
+const fmtShortDate = (date) => date.toLocaleDateString('it-IT', {
+  day: 'numeric', month: 'short', ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}),
+}).replace('.', '');
+const etaLabel = (p) => {
+  if (!p) return '';
+  if (p.caughtUp) return p.unaired ? 'In pari con le uscite' : '';
+  if (!p.eta) return '';
+  if (p.etaDays <= 1) return 'Al tuo ritmo la finisci domani';
+  return `Al tuo ritmo la finisci verso il ${fmtShortDate(p.eta)}`;
+};
+
+// Ferma: in "Sto guardando", con episodi gia' usciti da vedere, e nessuna
+// spunta da tre settimane. In pari con le uscite non e' ferma: sta aspettando.
+const LIMBO_DAYS = 21;
+const limboOf = (title) => {
+  const p = paceOf(title);
+  if (!p || p.caughtUp || !p.lastActivity) return null;
+  const snooze = watchData[title]?.limboSnoozeUntil;
+  if (snooze && Date.now() < snooze) return null;
+  const days = Math.floor((Date.now() - p.lastActivity) / DAY_MS);
+  return days >= LIMBO_DAYS ? { days, weeks: Math.floor(days / 7) } : null;
+};
+
+const snoozeLimbo = async (title) => {
+  const w = watchData[title] = watchData[title] || {};
+  w.limboSnoozeUntil = Date.now() + 30 * DAY_MS;
+  await saveWatchData();
+  await render();
+  showToast(`"${title}" resta in corso: non te la segnalo per un mese.`, 'success');
+};
+
+// "Metti da parte": dalla categoria in corso a quella "in futuro" (o alla
+// lista d'attesa). Non passa da trackWatchTransition: lasciare una serie a meta'
+// non e' finirla, e nel diario non deve comparire una data di fine.
+const parkShow = async (title) => {
+  const srcCat = data.find(c => isWatchingCat(c) && c.shows.some(s => s.title === title));
+  const dstCat = data.find(c => categoryTypeOf(c) === 'future') || data.find(c => categoryTypeOf(c) === 'todo');
+  if (!srcCat) return;
+  if (!dstCat) { showError('Non c\'è una categoria "Da vedere in futuro" o "Lista d\'attesa" in cui metterla.'); return; }
+  const idx = srcCat.shows.findIndex(s => s.title === title);
+  const [show] = srcCat.shows.splice(idx, 1);
+  if (!catHasTitle(dstCat, title)) dstCat.shows.push(show);
+  const w = watchData[title] = watchData[title] || {};
+  w.pausedAt = localIsoDate();
+  saveData();
+  await saveWatchData();
+  await render();
+  showActionToast(`"${title}" messa da parte in "${dstCat.name}".`, 'Annulla', async () => {
+    const back = dstCat.shows.findIndex(s => s.title === title);
+    if (back !== -1) dstCat.shows.splice(back, 1);
+    srcCat.shows.splice(Math.min(idx, srcCat.shows.length), 0, show);
+    delete w.pausedAt;
+    saveData();
+    await saveWatchData();
+    await render();
+  });
+};
+
 const buildResumeList = () => {
   const out = [];
   for (const cat of data) {
-    if (!isWatchingCat(cat.name)) continue;
+    if (!isWatchingCat(cat)) continue;
     for (const show of cat.shows) {
       out.push({
         show,
         progress: computeEpisodeProgress(show.title),
         next: nextEpisodeOf(show.title),
+        pace: paceOf(show.title),
+        limbo: limboOf(show.title),
       });
     }
   }
@@ -2929,13 +3098,14 @@ const renderResume = () => {
   const list = buildResumeList();
   if (!list.length) { container.innerHTML = ''; return; }
 
+  const stalled = list.filter(x => x.limbo).length;
   container.innerHTML = `<div class="resume-section">
     <div class="resume-header">
       <i class="fas fa-play resume-header-icon" aria-hidden="true"></i>
       <div class="resume-title">RIPRENDI DA QUI</div>
-      <div class="resume-sub">${list.length} ${list.length === 1 ? 'serie in corso' : 'serie in corso'}</div>
+      <div class="resume-sub">${list.length} serie in corso${stalled ? `, ${stalled} ferm${stalled === 1 ? 'a' : 'e'}` : ''}</div>
     </div>
-    <div class="resume-row">${list.map(({ show, progress, next }) => {
+    <div class="resume-row">${list.map(({ show, progress, next, pace, limbo }) => {
       const poster = escapeHtml(show.poster || PLACEHOLDER_IMG);
       let statusHtml, actionHtml;
       if (!next) {
@@ -2951,12 +3121,19 @@ const renderResume = () => {
       const barHtml = progress
         ? `<div class="resume-bar"><div class="resume-bar-fill" style="width:${progress.pct}%"></div></div><div class="resume-bar-label">${progress.watched} di ${progress.total} · ${progress.pct}%</div>`
         : `<div class="resume-bar-label muted">Nessun episodio segnato</div>`;
-      return `<div class="resume-card"${searchAttrs(show)}>
+      // [v23] Ferma da settimane: due scelte al posto della fine prevista.
+      const t = escapeHtml(show.title);
+      const extraHtml = limbo
+        ? `<div class="resume-limbo"><span class="resume-limbo-text"><i class="fas fa-pause" aria-hidden="true"></i> Ferma da ${limbo.weeks} settimane</span>
+            <span class="resume-limbo-actions"><button type="button" class="resume-mini" data-park="${t}" title="Spostala nella categoria delle serie da vedere in futuro">Metti da parte</button><button type="button" class="resume-mini" data-snooze="${t}" title="Non segnalarla per un mese">Tienila</button></span></div>`
+        : (etaLabel(pace) ? `<div class="resume-eta">${escapeHtml(etaLabel(pace))}</div>` : '');
+      return `<div class="resume-card${limbo ? ' is-stalled' : ''}"${searchAttrs(show)}>
         <img class="resume-poster" src="${poster}" alt="" loading="lazy" data-open="${escapeHtml(show.title)}">
         <div class="resume-body">
           <div class="resume-name" data-open="${escapeHtml(show.title)}" title="${escapeHtml(show.title)}">${escapeHtml(show.title)}</div>
           ${statusHtml}
           ${barHtml}
+          ${extraHtml}
           ${actionHtml}
         </div>
       </div>`;
@@ -2966,6 +3143,8 @@ const renderResume = () => {
   container.querySelectorAll('[data-open]').forEach(el => {
     el.onclick = () => openShowDetails(el.dataset.open);
   });
+  container.querySelectorAll('[data-park]').forEach(btn => { btn.onclick = () => parkShow(btn.dataset.park); });
+  container.querySelectorAll('[data-snooze]').forEach(btn => { btn.onclick = () => snoozeLimbo(btn.dataset.snooze); });
   container.querySelectorAll('[data-advance]').forEach(btn => {
     btn.onclick = async () => {
       btn.disabled = true; // il salvataggio passa da Firestore: evita il doppio click
@@ -4120,7 +4299,9 @@ const fetchRecommendations = async ({ forceNetwork = false } = {}) => {
 };
 
 const addRecommendedShow = async (title, posterPath, tmdbId) => {
-  let targetIdx = data.findIndex(c => c.name.toLowerCase().includes('da vedere'));
+  // [v23] Per tipo: prima la lista d'attesa, poi "in futuro".
+  let targetIdx = data.findIndex(c => categoryTypeOf(c) === 'todo');
+  if (targetIdx === -1) targetIdx = data.findIndex(c => categoryTypeOf(c) === 'future');
   if (targetIdx === -1) targetIdx = 0;
   if (targetIdx < 0 || !data[targetIdx]) { showError('Crea prima una categoria.'); return; }
   data[targetIdx].shows.push({
@@ -4188,6 +4369,34 @@ const renderRecommendations = async (force = false) => {
   }
   const rb = document.getElementById('recsRefresh');
   if (rb) rb.onclick = () => renderRecommendations(true);
+};
+
+// [v23] Che cosa fa ogni tipo, detto con le parole di chi usa l'app.
+const CATEGORY_TYPE_META = {
+  watching: { label: 'In corso', icon: 'fa-play', hint: 'Riprendi da qui, diario, notifiche degli episodi' },
+  todo:     { label: 'Lista d\'attesa', icon: 'fa-bookmark', hint: 'Qui finiscono i consigli aggiunti' },
+  future:   { label: 'Da vedere in futuro', icon: 'fa-hourglass-half', hint: 'Serie che devono ancora uscire' },
+  custom:   { label: 'Serie viste', icon: 'fa-folder', hint: 'Numerate nella libreria' },
+};
+const setCategoryType = async (catIdx, type) => {
+  const cat = data[catIdx];
+  if (!cat || !CATEGORY_TYPES.includes(type)) return;
+  const before = categoryTypeOf(cat);
+  cat.type = type;
+  cat.typeChosen = true;
+  saveData();
+  await render();
+  if (before !== type) showToast(`"${cat.name}" ora è di tipo "${CATEGORY_TYPE_META[type].label}".`, 'success');
+};
+const buildCategoryTypeMenu = (catIdx) => {
+  const current = categoryTypeOf(data[catIdx]);
+  return [
+    { type: 'note', label: 'Che cosa contiene questa categoria?' },
+    ...CATEGORY_TYPES.map(t => ({
+      label: CATEGORY_TYPE_META[t].label, hint: CATEGORY_TYPE_META[t].hint,
+      checked: t === current, onSelect: () => setCategoryType(catIdx, t),
+    })),
+  ];
 };
 
 // Voci del menu ⋮ di una card. Costruite alla richiesta e non ad ogni render:
@@ -4520,6 +4729,27 @@ const flushPendingReveals = () => {
   document.querySelectorAll('[data-reveal="pending"]').forEach(el => revealElement(el, 0));
 };
 
+// ---------- [v23] Locandina mancante ----------
+// Prima, se l'immagine non arrivava, restava il testo alternativo in alto a
+// sinistra su un riquadro vuoto. Ora sotto ogni locandina c'e' un segnaposto
+// con le iniziali su una tinta ricavata dal titolo (sempre la stessa per la
+// stessa serie): resta coperto finche' l'immagine c'e', si vede quando manca o
+// non si carica. Il titolo vero e' gia' scritto sotto, nella card.
+const TITLE_STOPWORDS = new Set(['the', 'a', 'an', 'il', 'lo', 'la', 'i', 'gli', 'le', 'un', 'uno', 'una', 'of', 'di', 'de', 'del', 'and', 'e']);
+const titleInitials = (title) => {
+  const words = String(title).replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+  const strong = words.filter(w => (w.length > 1 || /\d/.test(w)) && !TITLE_STOPWORDS.has(w.toLowerCase()));
+  const pick = (strong.length ? strong : words).slice(0, 2).map(w => w[0]).join('');
+  return pick.toUpperCase() || 'TV';
+};
+const posterFallbackHtml = (title) =>
+  `<div class="poster-fallback" aria-hidden="true" style="--ph-h:${parseInt(hashString(String(title)), 16) % 360}"><span>${escapeHtml(titleInitials(title))}</span></div>`;
+// Una locandina che non si carica si nasconde e lascia vedere il segnaposto.
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (img?.tagName === 'IMG' && img.matches?.('.poster, .legend-poster, .resume-poster')) img.classList.add('is-missing');
+}, true);
+
 // ---------- Mosaico dell'intestazione ----------
 let heroSignature = '';
 const HERO_TILE_PX = 108;
@@ -4598,10 +4828,16 @@ const updateLibrarySubtitle = () => {
     [cats, cats === 1 ? 'categoria' : 'categorie'],
   ];
   if (rated) parts.push([rated, rated === 1 ? 'valutata' : 'valutate']);
-  el.innerHTML = parts.map(([n, label]) => `<span class="sub-stat"><b>${n.toLocaleString('it-IT')}</b> ${label}</span>`).join('');
+  // [v22] Separate da uno spazio: senza, il testo letto da uno screen reader
+  // (e il textContent) era "3 serie1 categoria1 valutata". Fra elementi flex e
+  // grid lo spazio non occupa posto, quindi a schermo non cambia nulla.
+  el.innerHTML = parts.map(([n, label]) => `<span class="sub-stat"><b>${n.toLocaleString('it-IT')}</b> ${label}</span>`).join(' ');
 };
 
 let lastRenderedDay = '';
+// [v23] Form "aggiungi a mano" aperti: restano aperti dopo un ridisegno (chi ne
+// aggiunge una di solito ne aggiunge altre). Solo in memoria.
+const openAddForms = new Set();
 const doRender = async () => {
   await new Promise(r => requestAnimationFrame(r));
   lastRenderedDay = new Date().toDateString();
@@ -4624,6 +4860,7 @@ const doRender = async () => {
 
   renderHeroMosaic(); // mosaico di locandine dietro l'intestazione (si ricostruisce solo se cambia la libreria)
   updateLibrarySubtitle();
+  refreshActionsBadge();
   renderResume();  // "Riprendi da qui": serie in corso, con avanzamento in un click
   // [2] calendario uscite (con quel che è già in cache)
   renderUpcoming();
@@ -4632,7 +4869,7 @@ const doRender = async () => {
   const legendShows = [];
   const legendTitles = new Set();
   for (const cat of data) {
-    if (cat.name.toLowerCase().includes('sto guardando')) continue;
+    if (isWatchingCat(cat)) continue;
     for (const show of cat.shows) {
       const seasons = show.seasons_count || 0;
       if (seasons >= 8 && viewsOf(show) !== 0) {
@@ -4658,7 +4895,7 @@ const doRender = async () => {
       card.onclick = () => openShowDetails(show.title);
       if (show.poster) card.dataset.posterUrl = show.poster;
       observeReveal(card, `legend:${show.title}`);
-      card.innerHTML = `<div class="legend-poster-wrap"><img class="legend-poster" src="${escapeHtml(show.poster || PLACEHOLDER_IMG)}" alt="${escapeHtml(show.title)}" loading="lazy"><div class="legend-overlay"></div><div class="legend-seasons-badge"><i class="fas fa-layer-group" style="font-size:9px"></i> ${show.seasons_count} stagioni</div><div class="legend-info"><div class="legend-badge-row"><i class="fas fa-crown legend-crown-mini"></i><span class="legend-label">Epopea</span></div><div class="legend-title">${escapeHtml(show.title)}</div>${viewsOf(show) > 0 ? `<div class="legend-progress">Visto ${escapeHtml(formatViews(viewsOf(show)))}</div>` : ''}</div></div>`;
+      card.innerHTML = `<div class="legend-poster-wrap${show.poster ? '' : ' no-poster'}">${posterFallbackHtml(show.title)}${show.poster ? `<img class="legend-poster" src="${escapeHtml(show.poster)}" alt="${escapeHtml(show.title)}" loading="lazy">` : ''}<div class="legend-overlay"></div><div class="legend-seasons-badge"><i class="fas fa-layer-group" style="font-size:9px"></i> ${show.seasons_count} stagioni</div><div class="legend-info"><div class="legend-badge-row"><i class="fas fa-crown legend-crown-mini"></i><span class="legend-label">Epopea</span></div><div class="legend-title">${escapeHtml(show.title)}</div>${viewsOf(show) > 0 ? `<div class="legend-progress">Visto ${escapeHtml(formatViews(viewsOf(show)))}</div>` : ''}</div></div>`;
       legendsRow.appendChild(card);
     }
   }
@@ -4675,8 +4912,7 @@ const doRender = async () => {
 
   for (let catIdx = 0; catIdx < data.length; catIdx++) {
     const cat = data[catIdx];
-    const catLower = cat.name.toLowerCase();
-    const isNumberedCat = !UNNUMBERED_CATS.some(e => catLower.includes(e));
+    const numbered = isNumberedCat(cat);
     const isCollapsed = collapsedCategories.has(cat.name);
     const catDiv = document.createElement('div');
     catDiv.className = 'category' + (isCollapsed ? ' collapsed' : '');
@@ -4702,12 +4938,23 @@ const doRender = async () => {
     dragHandleBtn.title = 'Trascina per riordinare';
     dragHandleBtn.setAttribute('role', 'img');
     dragHandleBtn.setAttribute('aria-label', 'Trascina per riordinare la categoria');
+    // [v23] Tipo della categoria: scelto qui, non piu' dedotto dal nome.
+    const typeBtn = document.createElement('button');
+    typeBtn.type = 'button';
+    typeBtn.className = 'category-action-btn cat-type-btn';
+    typeBtn.innerHTML = `<i class="fas ${CATEGORY_TYPE_META[categoryTypeOf(cat)].icon}" aria-hidden="true"></i>`;
+    typeBtn.title = `Tipo: ${CATEGORY_TYPE_META[categoryTypeOf(cat)].label}`;
+    typeBtn.setAttribute('aria-label', `Tipo della categoria ${cat.name}: ${CATEGORY_TYPE_META[categoryTypeOf(cat)].label}. Cambia`);
+    typeBtn.setAttribute('aria-haspopup', 'menu');
+    typeBtn.setAttribute('aria-expanded', 'false');
+    typeBtn.onclick = (e) => { e.stopPropagation(); openFloatingMenu(typeBtn, buildCategoryTypeMenu(catIdx)); };
     const deleteCatBtn = document.createElement('button');
     deleteCatBtn.className = 'category-action-btn delete-cat-btn';
     deleteCatBtn.innerHTML = '<i class="fas fa-trash"></i>';
     deleteCatBtn.title = 'Elimina categoria';
     deleteCatBtn.onclick = (e) => { e.stopPropagation(); deleteCategory(catIdx); };
     actionsDiv.appendChild(dragHandleBtn);
+    actionsDiv.appendChild(typeBtn);
     actionsDiv.appendChild(deleteCatBtn);
     headerDiv.appendChild(titleDiv);
     headerDiv.appendChild(actionsDiv);
@@ -4736,7 +4983,7 @@ const doRender = async () => {
         watching: 'Trascina qui una serie da "Da vedere" per iniziare a seguirla.',
         todo: 'La lista d\'attesa e\' vuota: cerca una serie qui sopra e aggiungila.',
         future: 'Nessuna serie in programma. Metti qui quelle che devono ancora uscire.',
-        custom: 'Nessuna serie in questa categoria. Aggiungine una qui sotto.',
+        custom: 'Nessuna serie in questa categoria. Cercala qui sopra o aggiungila a mano.',
       };
       const emptyMsg = document.createElement('div');
       emptyMsg.className = 'empty-msg empty-msg-rich';
@@ -4772,7 +5019,7 @@ const doRender = async () => {
         const nextEpAir = nextEp ? parseAirDate(nextEp.air_date) : null;
         const isFutureEpisode = !!(nextEpAir && nextEpAir >= today);
         let numberHtml;
-        if (isNumberedCat) {
+        if (numbered) {
           numberHtml = isLegend ? `<i class="fas fa-crown legend-crown" aria-hidden="true"></i> ${globalCounter}.` : `${globalCounter}.`;
           globalCounter++;
         } else {
@@ -4807,7 +5054,7 @@ const showViews = viewsOf(show);
         }
         // [4] Barra di avanzamento episodi, solo per la categoria "Sto guardando"
         let epProgressMiniHtml = '';
-        if (isWatchingCat(cat.name)) {
+        if (isWatchingCat(cat)) {
           const epProgress = computeEpisodeProgress(show.title);
           if (epProgress) {
             epProgressMiniHtml = `<div class="ep-progress-mini"><div class="ep-progress-mini-bar"><div class="ep-progress-mini-fill" style="width:${epProgress.pct}%"></div></div><div class="ep-progress-mini-label">S${epProgress.season}E${epProgress.episode} · ${epProgress.pct}%</div></div>`;
@@ -4827,7 +5074,7 @@ const showViews = viewsOf(show);
         // FIX: show-number, card-menu, rating-ring e poster-info sono ora FUORI da .poster-wrap
         // (che ha overflow:hidden per l'effetto zoom sul poster). Prima erano dentro,
         // quindi il tooltip del voto medio veniva tagliato dal bordo della card.
-        card.innerHTML = `<div class="poster-wrap"><img class="poster" src="${escapeHtml(posterUrl)}" alt="${escapeHtml(show.title)}" loading="lazy"><div class="poster-overlay"></div></div>${numberHtml ? `<div class="show-number">${numberHtml}</div>` : ''}${bulkCheckboxHtml}<button type="button" class="card-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Altre azioni per ${escapeHtml(show.title)}"><i class="fas fa-ellipsis-vertical" aria-hidden="true"></i></button>${ratingRingHtml}<div class="poster-info${ratingEntry ? ' has-rating-space' : ''}"><div class="show-title">${escapeHtml(show.title)}</div>${tagsHtml}${progressHtml}${epProgressMiniHtml}${nextEpisodeBadgeHtml}</div>`;
+        card.innerHTML = `<div class="poster-wrap${show.poster ? '' : ' no-poster'}">${posterFallbackHtml(show.title)}${show.poster ? `<img class="poster" src="${escapeHtml(posterUrl)}" alt="${escapeHtml(show.title)}" loading="lazy">` : ''}<div class="poster-overlay"></div></div>${numberHtml ? `<div class="show-number">${numberHtml}</div>` : ''}${bulkCheckboxHtml}<button type="button" class="card-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Altre azioni per ${escapeHtml(show.title)}"><i class="fas fa-ellipsis-vertical" aria-hidden="true"></i></button>${ratingRingHtml}<div class="poster-info${ratingEntry ? ' has-rating-space' : ''}"><div class="show-title">${escapeHtml(show.title)}</div>${tagsHtml}${progressHtml}${epProgressMiniHtml}${nextEpisodeBadgeHtml}</div>`;
         const openOrSelect = (e) => {
           if (bulkMode) toggleShowSelection(show.title);
           else openShowDetails(show.title);
@@ -4878,10 +5125,29 @@ const showViews = viewsOf(show);
     }
     if (viewMode === 'list' && cat.shows.length) bodyDiv.appendChild(buildShowsTable(cat, catIdx, legendTitles));
     else bodyDiv.appendChild(showsRow);
+    // [v23] Il form per aggiungere a mano era ripetuto, aperto, sotto ognuna
+    // delle categorie: tre campi per dodici. Con la ricerca unificata serve di
+    // rado, quindi sta chiuso dietro a un pulsante e si apre dove serve.
+    const formId = `add-form-${catIdx}`;
+    const foot = document.createElement('div');
+    foot.className = 'category-foot';
+    foot.innerHTML = `<button type="button" class="add-show-toggle" aria-expanded="false" aria-controls="${formId}"><i class="fas fa-plus" aria-hidden="true"></i> Aggiungi a mano</button><span class="drop-hint">Trascina per riordinare (su touch: tieni premuto)</span>`;
     const addForm = document.createElement('form');
     addForm.className = 'add-show-form';
+    addForm.id = formId;
     // FIX #2: classi dedicate sugli input, niente più selettori basati sul placeholder
-    addForm.innerHTML = `<div style="position:relative"><input type="text" class="show-title-input" name="show-title" placeholder="Titolo serie..." autocomplete="off" /></div><input type="text" class="show-progress-input" name="show-progress" placeholder="Volte viste (0 = da vedere)" /><input type="text" class="show-poster-input" name="show-poster" placeholder="URL poster (opzionale)" /><button type="submit" class="btn btn-secondary"><i class="fas fa-plus btn-icon"></i> Aggiungi</button><span class="drop-hint">Trascina per riordinare (su touch: tieni premuto)</span>`;
+    addForm.innerHTML = `<div style="position:relative"><input type="text" class="show-title-input" name="show-title" placeholder="Titolo serie..." aria-label="Titolo della serie" autocomplete="off" /></div><input type="text" class="show-progress-input" name="show-progress" placeholder="Volte viste (0 = da vedere)" aria-label="Volte viste" /><input type="text" class="show-poster-input" name="show-poster" placeholder="URL poster (opzionale)" aria-label="Indirizzo della locandina" /><button type="submit" class="btn btn-secondary"><i class="fas fa-plus btn-icon"></i> Aggiungi</button>`;
+    const formOpen = openAddForms.has(cat.name);
+    addForm.hidden = !formOpen;
+    const addToggle = foot.querySelector('.add-show-toggle');
+    addToggle.setAttribute('aria-expanded', String(formOpen));
+    addToggle.onclick = () => {
+      const open = addForm.hidden;
+      addForm.hidden = !open;
+      addToggle.setAttribute('aria-expanded', String(open));
+      if (open) { openAddForms.add(cat.name); addForm.querySelector('.show-title-input').focus(); }
+      else openAddForms.delete(cat.name);
+    };
     addForm.onsubmit = async (e) => {
       e.preventDefault();
       const titleInput = addForm.querySelector('.show-title-input');
@@ -4908,6 +5174,7 @@ const showViews = viewsOf(show);
       await render();
       flagJustAdded(newShow.id);
     };
+    bodyDiv.appendChild(foot);
     bodyDiv.appendChild(addForm);
     catDiv.appendChild(bodyDiv);
     container.appendChild(catDiv);
@@ -5335,7 +5602,7 @@ const openShowDetails = async (title) => {
   // categoria "Sto guardando". Il dato vive in watchData (non nell'oggetto show)
   // per restare coerente con tempo di visione e diario.
   const watchRef = findShowRef(title);
-  const isCurrentlyWatching = !!(watchRef && isWatchingCat(watchRef.cat.name));
+  const isCurrentlyWatching = !!(watchRef && isWatchingCat(watchRef.cat));
 
   // Un tocco su una casella non deve far ripartire un render completo dell'app
   // (tutte le categorie, tutte le card, la nav laterale): spuntando una stagione
@@ -5372,7 +5639,8 @@ const openShowDetails = async (title) => {
         const key = epKey(sNum, ep);
         const isWatched = watched.has(key);
         if (isWatched) seasonWatched++;
-        epsHtml += `<label class="ep-check ${isWatched ? 'watched' : ''}" title="S${sNum}E${ep}">
+        const seenOn = isWatched && watchData[title]?.watchedAt?.[key];
+        epsHtml += `<label class="ep-check ${isWatched ? 'watched' : ''}" title="S${sNum}E${ep}${seenOn ? `, visto il ${escapeHtml(formatWatchDate(seenOn))}` : ''}">
           <input type="checkbox" name="ep-${sNum}-${ep}" data-season="${sNum}" data-episode="${ep}" ${isWatched ? 'checked' : ''}>
           <span>${ep}</span>
         </label>`;
@@ -5557,7 +5825,6 @@ const openSeasonsBreakdown = (details, showTitle) => {
   });
 };
 
-const EXCLUDED_CATEGORIES = ['da vedere', 'sto guardando'];
 const RATING_CATS = [
   { key: 'cast', label: 'Cast', icon: 'fa-users' },
   { key: 'trama', label: 'Trama', icon: 'fa-book-open' },
@@ -5626,8 +5893,8 @@ const seasonRatingSummary = (title) => {
 const getVotableShows = () => {
   const shows = [];
   for (const cat of data) {
-    const cl = cat.name.toLowerCase();
-    if (EXCLUDED_CATEGORIES.some(e => cl.includes(e))) continue;
+    // [v23] Per tipo: in corso, lista d'attesa e futuro non si votano a caso.
+    if (!isNumberedCat(cat)) continue;
     for (const show of cat.shows) shows.push({ ...show, category: cat.name });
   }
   return shows;
@@ -5839,6 +6106,23 @@ const openRandomRating = async () => {
 //     dal bordo.
 // Il calcolo (computeStatistics) e' separato dal disegno, cosi' i test lo
 // verificano senza passare dall'HTML.
+//
+// [v22] "Osservatorio": stesso calcolo, disegno e interazione nuovi.
+//   - In apertura il Nucleo: un anello col tempo (visto, rewatch, resta, lista
+//     d'attesa) e attorno un raggio per ogni serie vista o in corso, lungo
+//     quanto il tempo che ci hai passato e colorato col tuo voto. Il centro e'
+//     il lettore: passando (o toccando, o scorrendo con le frecce) su un raggio
+//     mostra quella serie; un clic apre la scheda.
+//   - Voti: spettro a colonne cliccabili (mostra le serie di quella fascia),
+//     impronta a cinque assi su cui si sovrappone la serie su cui passi.
+//   - Tu e il pubblico: dispersione voto tuo / voto TMDB, la diagonale e' "la
+//     pensiamo uguale".
+//   - Generi, reti, decenni, tag e mesi del diario si aprono sulle serie che
+//     contengono.
+//   - Il calcolo resta in computeStatistics; aggiunge solo i titoli dietro a
+//     ogni conteggio (orbit, titles, distTitles, finishedTitles...).
+//   - Niente stile inline oltre a larghezze e altezze delle barre: le forme
+//     sono SVG con attributi, il resto passa da styles.css.
 
 const STATS_CAT_ICON = { watching: 'fa-play', future: 'fa-hourglass-half', todo: 'fa-bookmark', custom: 'fa-folder' };
 
@@ -5869,6 +6153,9 @@ const monthKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
 // sono mai meno delle serie viste e il totale resta un numero intero.
 const viewingsOf = (v) => Math.max(1, Math.ceil(v ?? 1));
 
+// Fasce dello spettro: <=4, 5, 6, 7, 8, 9, 10. Un 7,9 e' un 7: si legge come "da sette".
+const ratingBand = (v) => (v < 5 ? 0 : Math.min(6, Math.floor(v) - 4));
+
 const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}) => {
   const st = {
     shows: 0, seen: 0, watching: 0, todo: 0, missingDetails: 0,
@@ -5885,17 +6172,23 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
     awaitingSeason: 0, withNewEpisodes: 0,
     rated: [], seasonRated: [],
     finished: [], startedByMonth: {}, finishedByMonth: {},
+    // [v22] Un elemento per ogni serie vista o in corso, nell'ordine della
+    // libreria: e' l'orbita del Nucleo.
+    orbit: [],
   };
   const seenTitles = new Set();
-  const bump = (map, key, rating) => {
-    const e = map.get(key) || { count: 0, ratingSum: 0, rated: 0 };
+  const startedTitles = {}, finishedTitles = {};
+  const bump = (map, key, rating, title) => {
+    const e = map.get(key) || { count: 0, ratingSum: 0, rated: 0, titles: [] };
     e.count++;
     if (typeof rating === 'number') { e.ratingSum += rating; e.rated++; }
+    if (title) e.titles.push(title);
     map.set(key, e);
   };
+  const push = (obj, key, value) => { (obj[key] = obj[key] || []).push(value); };
 
   for (const cat of data) {
-    const catType = categoryType(cat.name);
+    const catType = categoryTypeOf(cat);
     if (!includeFuture && catType === 'future') continue;
     if (!includeWatching && catType === 'watching') continue;
     const catAgg = { name: cat.name, type: catType, shows: 0, seen: 0, views: 0, ratingSum: 0, rated: 0 };
@@ -5912,10 +6205,13 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
       const episodes = d?.number_of_episodes || 0;
       const state = libraryStateOf(show, catType);
       const rating = ratingOf(show.title)?.average;
+      let showMin = 0;
+      let showViews = null;
 
       if (state === 'seen') {
         st.seen++; catAgg.seen++;
         const v = viewsOf(show) ?? 1;
+        showViews = v;
         st.totalViews += v;
         // [v19] Serie viste e visioni: due serie viste tre volte sono 2 e 6.
         const n = viewingsOf(v);
@@ -5925,6 +6221,7 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
         const rewatch = episodes * Math.max(0, v - 1);
         st.uniqueEpisodes += unique; st.rewatchEpisodes += rewatch;
         st.seenMin += unique * runtime; st.rewatchMin += rewatch * runtime;
+        showMin = (unique + rewatch) * runtime;
         st.seasonsSeen += Math.round((d?.number_of_seasons || show.seasons_count || 0) * Math.min(v, 1));
         if (v > 1) st.rewatched.push({ title: show.title, views: v, cat: cat.name });
         const group = TMDB_STATUS_GROUP[d?.status] || (d ? 'other' : null);
@@ -5937,9 +6234,10 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
         const total = prog?.total || episodes;
         st.uniqueEpisodes += watched;
         st.seenMin += watched * runtime;
+        showMin = watched * runtime;
         const left = Math.max(0, total - watched) * runtime;
         st.remainingMin += left;
-        st.inProgress.push({ title: show.title, watched, total, pct: total ? Math.round((watched / total) * 100) : 0, leftMin: left });
+        st.inProgress.push({ title: show.title, watched, total, pct: total ? Math.round((watched / total) * 100) : 0, leftMin: left, eta: etaLabel(paceOf(show.title)) });
       } else {
         st.todo++;
         st.backlogMin += episodes * runtime;
@@ -5947,13 +6245,14 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
       }
 
       if (state !== 'todo') {
+        st.orbit.push({ title: show.title, cat: cat.name, min: showMin, rating: typeof rating === 'number' ? rating : null, live: state === 'watching', views: showViews });
         if (d?.next_episode_to_air) st.withNewEpisodes++;
-        (d?.genre_names || []).forEach(g => bump(st.genres, g, rating));
-        String(d?.networks || '').split(', ').filter(n => n && n !== 'N/A').forEach(n => bump(st.networks, n, rating));
+        (d?.genre_names || []).forEach(g => bump(st.genres, g, rating, show.title));
+        String(d?.networks || '').split(', ').filter(n => n && n !== 'N/A').forEach(n => bump(st.networks, n, rating, show.title));
         const year = parseInt(String(d?.first_air_date || '').slice(0, 4), 10);
-        if (year > 1900) bump(st.decades, Math.floor(year / 10) * 10, rating);
+        if (year > 1900) bump(st.decades, Math.floor(year / 10) * 10, rating, show.title);
       }
-      (show.tags || []).forEach(t => bump(st.tags, t));
+      (show.tags || []).forEach(t => bump(st.tags, t, rating, show.title));
 
       if (typeof rating === 'number') {
         catAgg.ratingSum += rating; catAgg.rated++;
@@ -5961,11 +6260,11 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
         const tmdb = parseFloat(d?.vote_average);
         st.rated.push({ title: show.title, avg: rating, cat: cat.name, entry: r, tmdb: Number.isFinite(tmdb) && tmdb > 0 ? tmdb : null });
       }
-      for (const [season, v] of seasonRatingEntries(show.title)) st.seasonRated.push({ title: show.title, season, avg: v.average });
+      for (const [season, v] of seasonRatingEntries(show.title)) st.seasonRated.push({ title: show.title, season, avg: v.average, entry: v });
 
       const w = watchData[show.title];
-      if (w?.startedAt) { const m = w.startedAt.slice(0, 7); st.startedByMonth[m] = (st.startedByMonth[m] || 0) + 1; }
-      if (w?.finishedAt) { const m = w.finishedAt.slice(0, 7); st.finishedByMonth[m] = (st.finishedByMonth[m] || 0) + 1; }
+      if (w?.startedAt) { const m = w.startedAt.slice(0, 7); st.startedByMonth[m] = (st.startedByMonth[m] || 0) + 1; push(startedTitles, m, show.title); }
+      if (w?.finishedAt) { const m = w.finishedAt.slice(0, 7); st.finishedByMonth[m] = (st.finishedByMonth[m] || 0) + 1; push(finishedTitles, m, show.title); }
       const sum = computeWatchSummary(w);
       if (sum?.type === 'done') {
         const days = Math.max(1, sum.days);
@@ -5981,9 +6280,9 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
   st.ratingMedian = vals.length
     ? (vals.length % 2 ? vals[(vals.length - 1) / 2] : (vals[vals.length / 2 - 1] + vals[vals.length / 2]) / 2)
     : null;
-  // Fasce: <=4, 5, 6, 7, 8, 9, 10. Un 7,9 e' un 7: si legge come "da sette".
   st.distribution = [0, 0, 0, 0, 0, 0, 0];
-  for (const v of vals) st.distribution[v < 5 ? 0 : Math.min(6, Math.floor(v) - 4)]++;
+  st.distTitles = st.distribution.map(() => []);
+  for (const r of st.rated) { const b = ratingBand(r.avg); st.distribution[b]++; st.distTitles[b].push(r); }
   st.axes = RATING_CATS.map(c => {
     const withAxis = st.rated.filter(r => typeof r.entry?.[c.key] === 'number');
     return { ...c, avg: withAxis.length ? withAxis.reduce((a, r) => a + r.entry[c.key], 0) / withAxis.length : null };
@@ -5997,6 +6296,7 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
     meanDiff: vsTmdb.length ? vsTmdb.reduce((a, r) => a + r.diff, 0) / vsTmdb.length : null,
     above: [...vsTmdb].filter(r => r.diff > 0).sort((a, b) => b.diff - a.diff).slice(0, 3),
     below: [...vsTmdb].filter(r => r.diff < 0).sort((a, b) => a.diff - b.diff).slice(0, 3),
+    all: vsTmdb,
   };
   st.seasonRated.sort((a, b) => b.avg - a.avg);
 
@@ -6016,6 +6316,8 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
       long: d.toLocaleString('it-IT', { month: 'long', year: 'numeric' }),
       finished: st.finishedByMonth[key] || 0,
       started: st.startedByMonth[key] || 0,
+      finishedTitles: finishedTitles[key] || [],
+      startedTitles: startedTitles[key] || [],
     });
   }
   return st;
@@ -6023,60 +6325,126 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
 
 // ---------- pezzi di disegno ----------
 const STATS_TIER_CLASS = { good: 'stx-good', mid: 'stx-mid', bad: 'stx-bad', awful: 'stx-awful' };
-const statsTier = (v) => STATS_TIER_CLASS[ratingTier(v)];
+const statsTier = (v) => (typeof v === 'number' ? STATS_TIER_CLASS[ratingTier(v)] : 'stx-none');
+// Voti con la virgola, come il resto dei numeri delle statistiche.
+const fmtVote = (v) => fmtDec(v, 1);
+const statsPill = (v, title = '') => `<span class="stx-pill ${statsTier(v)}"${title ? ` title="${escapeHtml(title)}"` : ''}>${fmtVote(v)}</span>`;
+const STATS_EMPTY = '<p class="stx-empty">Nessun dato ancora.</p>';
 
-const statsCard = (id, icon, title, body, { wide = false, sub = '' } = {}) => `
-  <section class="stx-card${wide ? ' stx-wide' : ''}" aria-labelledby="stx-${id}">
-    <h3 class="stx-card-title" id="stx-${id}"><i class="fas ${icon}" aria-hidden="true"></i>${title}${sub ? `<span class="stx-card-sub">${sub}</span>` : ''}</h3>
+// Unita' del lettore centrale: il tempo si legge meglio in giorni o settimane
+// quando le ore sono migliaia.
+const STATS_UNITS = [
+  { key: 'h', label: 'ore', per: 60 },
+  { key: 'd', label: 'giorni', per: 1440 },
+  { key: 'w', label: 'settimane', per: 10080 },
+];
+const fmtSpan = (min, unit) => {
+  const v = min / unit.per;
+  return v >= 100 ? fmtInt(v) : fmtDec(v, v < 10 ? 1 : 0);
+};
+
+// ---- geometria SVG (angolo 0 in alto, senso orario) ----
+const polarXY = (cx, cy, r, a) => [cx + r * Math.sin(a), cy - r * Math.cos(a)];
+const round1 = (n) => Math.round(n * 10) / 10;
+const arcPath = (cx, cy, r, a0, a1) => {
+  // Un arco da 360 gradi ha inizio e fine coincidenti e non si disegna:
+  // si spezza in due meta'.
+  if (a1 - a0 >= Math.PI * 2 - 1e-4) return `${arcPath(cx, cy, r, a0, a0 + Math.PI)}${arcPath(cx, cy, r, a0 + Math.PI, a0 + Math.PI * 2 - 1e-4).replace(/^M[^A]+/, '')}`;
+  const [x0, y0] = polarXY(cx, cy, r, a0);
+  const [x1, y1] = polarXY(cx, cy, r, a1);
+  return `M${round1(x0)} ${round1(y0)}A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${round1(x1)} ${round1(y1)}`;
+};
+// Curva monotona (Fritsch-Carlson): passa per i punti senza scendere sotto lo
+// zero fra un mese e l'altro, come farebbe una Catmull-Rom.
+const smoothPath = (pts) => {
+  const n = pts.length;
+  if (n < 2) return '';
+  const dx = [], m = [];
+  for (let i = 0; i < n - 1; i++) { dx[i] = pts[i + 1][0] - pts[i][0]; m[i] = (pts[i + 1][1] - pts[i][1]) / dx[i]; }
+  const t = [m[0]];
+  for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
+  t[n - 1] = m[n - 2];
+  for (let i = 0; i < n - 1; i++) {
+    if (m[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
+    const a = t[i] / m[i], b = t[i + 1] / m[i], s = a * a + b * b;
+    if (s > 9) { const k = 3 / Math.sqrt(s); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
+  }
+  let d = `M${round1(pts[0][0])} ${round1(pts[0][1])}`;
+  for (let i = 0; i < n - 1; i++) {
+    const h = dx[i] / 3;
+    d += `C${round1(pts[i][0] + h)} ${round1(pts[i][1] + t[i] * h)} ${round1(pts[i + 1][0] - h)} ${round1(pts[i + 1][1] - t[i + 1] * h)} ${round1(pts[i + 1][0])} ${round1(pts[i + 1][1])}`;
+  }
+  return d;
+};
+
+// ---- contenitori ----
+const statsSection = (id, title, body, { sub = '', quiet = false } = {}) => `
+  <section class="stx-section" id="stx-sec-${id}" aria-labelledby="stx-h-${id}">
+    <div class="stx-section-head${quiet ? ' sr-only' : ''}">
+      <h3 class="stx-section-title" id="stx-h-${id}">${title}</h3>
+      ${sub ? `<p class="stx-section-sub">${sub}</p>` : ''}
+    </div>
     ${body}
   </section>`;
 
-const statsKpi = (label, value, sub = '', accent = false) => `
-  <div class="stx-kpi${accent ? ' stx-kpi-accent' : ''}">
+const statsPlate = (title, body, { sub = '', wide = false, drill = false } = {}) => `
+  <div class="stx-plate${wide ? ' stx-wide' : ''}">
+    ${title ? `<h4 class="stx-plate-title">${title}${sub ? `<span class="stx-plate-sub">${sub}</span>` : ''}</h4>` : ''}
+    ${body}
+    ${drill ? '<div class="stx-drill" hidden></div>' : ''}
+  </div>`;
+
+// Lettura con il numero grande, l'etichetta sopra e, se c'e', un indicatore
+// che dice "quanto" di quel numero (quota, media su 10...).
+const statsKpi = (label, value, sub = '', { meter = null, meterLabel = '', tier = '' } = {}) => `
+  <div class="stx-kpi">
     <span class="stx-kpi-label">${label}</span>
     <span class="stx-kpi-value">${value}</span>
     ${sub ? `<span class="stx-kpi-sub">${sub}</span>` : ''}
+    ${meter != null ? `<span class="stx-meter${tier ? ` ${tier}` : ''}" role="img" aria-label="${escapeHtml(meterLabel)}" title="${escapeHtml(meterLabel)}"><span class="stx-meter-fill" style="width:${Math.max(0, Math.min(100, meter * 100))}%"></span></span>` : ''}
   </div>`;
 
-// Barre orizzontali: etichetta, traccia, valore, eventuale voto medio.
-const statsBars = (rows, { showRating = false } = {}) => {
-  if (!rows.length) return '<p class="stx-empty">Nessun dato ancora.</p>';
+// Barre orizzontali cliccabili: ognuna apre le serie che conta.
+const statsBars = (rows, drillKey) => {
+  if (!rows.length) return STATS_EMPTY;
   const max = Math.max(...rows.map(r => r.value), 1);
-  return `<div class="stx-bars">${rows.map(r => `
-    <div class="stx-bar-row">
-      <span class="stx-bar-label" title="${escapeHtml(r.label)}">${escapeHtml(r.label)}</span>
+  return `<div class="stx-bars">${rows.map((r, i) => `
+    <button type="button" class="stx-bar-row" data-drill="${drillKey}:${i}" aria-expanded="false"
+      aria-label="${escapeHtml(`${r.label}: ${r.value} serie${r.rating != null ? `, voto medio ${fmtVote(r.rating)}` : ''}. Mostra le serie`)}">
+      <span class="stx-bar-label">${escapeHtml(r.label)}</span>
       <span class="stx-bar-track"><span class="stx-bar-fill" style="width:${(r.value / max) * 100}%"></span></span>
-      <span class="stx-bar-value">${r.display ?? fmtInt(r.value)}</span>
-      ${showRating ? (r.rating != null ? `<span class="stx-pill ${statsTier(r.rating)}" title="Voto medio">${r.rating.toFixed(1)}</span>` : '<span class="stx-pill stx-pill-empty">—</span>') : ''}
-    </div>`).join('')}</div>`;
+      <span class="stx-bar-value">${fmtInt(r.value)}</span>
+      ${r.rating != null ? statsPill(r.rating, 'Voto medio') : '<span class="stx-pill stx-pill-empty">—</span>'}
+    </button>`).join('')}</div>`;
 };
 
-// Colonne verticali (distribuzione dei voti, decenni, mesi).
-const statsColumns = (cols, label) => {
+// Colonne luminose (spettro dei voti, decenni). Una colonna vuota non si apre.
+const statsPillars = (cols, label) => {
   const max = Math.max(...cols.map(c => c.value), 1);
-  return `<div class="stx-cols" role="img" aria-label="${escapeHtml(label)}">${cols.map(c => `
-    <div class="stx-col" title="${escapeHtml(c.title || `${c.label}: ${c.value}`)}">
-      <span class="stx-col-value">${c.value || ''}</span>
-      <span class="stx-col-track"><span class="stx-col-fill${c.cls ? ` ${c.cls}` : ''}" style="height:${(c.value / max) * 100}%"></span></span>
-      <span class="stx-col-label">${escapeHtml(c.label)}</span>
-    </div>`).join('')}</div>`;
+  return `<div class="stx-pillars" role="group" aria-label="${escapeHtml(label)}">${cols.map(c => `
+    <button type="button" class="stx-pillar${c.cls ? ` ${c.cls}` : ''}" ${c.value ? `data-drill="${c.drill}" aria-expanded="false"` : 'disabled'} aria-label="${escapeHtml(c.aria)}">
+      <span class="stx-pillar-value">${c.value ? fmtInt(c.value) : ''}</span>
+      <span class="stx-pillar-track"><span class="stx-pillar-fill" style="height:${(c.value / max) * 100}%"></span></span>
+      <span class="stx-pillar-label">${escapeHtml(c.label)}</span>
+    </button>`).join('')}</div>`;
 };
 
 // Barra impilata con legenda. `parts`: { label, value, display, cls }.
 const statsStack = (parts, label) => {
   const total = parts.reduce((a, p) => a + p.value, 0);
-  if (!total) return '<p class="stx-empty">Nessun dato ancora.</p>';
+  if (!total) return STATS_EMPTY;
   return `<div class="stx-stack" role="img" aria-label="${escapeHtml(label)}">${parts.filter(p => p.value > 0)
     .map(p => `<span class="stx-stack-seg ${p.cls}" style="flex-grow:${p.value}" title="${escapeHtml(p.label)}: ${p.display}"></span>`).join('')}</div>
     <ul class="stx-legend">${parts.map(p => `<li><span class="stx-dot ${p.cls}" aria-hidden="true"></span>${escapeHtml(p.label)}<b>${p.display}</b></li>`).join('')}</ul>`;
 };
 
 // Elenco di serie: ogni titolo apre la scheda dei dettagli sopra le statistiche.
+// `axes` (i cinque voti) fa comparire la serie sull'impronta quando ci passi.
 const statsList = (items, { ordered = true } = {}) => {
-  if (!items.length) return '<p class="stx-empty">Nessun dato ancora.</p>';
+  if (!items.length) return STATS_EMPTY;
   const tag = ordered ? 'ol' : 'ul';
   return `<${tag} class="stx-list">${items.map((it, i) => `
-    <li class="stx-list-item">
+    <li class="stx-list-item"${it.axes ? ` data-axes="${it.axes.join(',')}" data-axes-label="${escapeHtml(it.axesLabel || it.title)}"` : ''}>
       ${ordered ? `<span class="stx-rank">${i + 1}</span>` : ''}
       <button type="button" class="stx-list-main" data-title="${escapeHtml(it.title)}">
         <span class="stx-list-title">${escapeHtml(it.title)}</span>
@@ -6085,141 +6453,707 @@ const statsList = (items, { ordered = true } = {}) => {
       ${it.value ?? ''}
     </li>`).join('')}</${tag}>`;
 };
+const axesOf = (entry) => {
+  if (!entry) return null;
+  const v = RATING_CATS.map(c => entry[c.key]);
+  return v.every(x => typeof x === 'number') ? v : null;
+};
 
-const renderStatisticsBody = (st) => {
-  const hoursSeen = st.seenMin + st.rewatchMin;
+// ---- il Nucleo ----
+const NUCLEUS = { c: 300, guide: 112, ring: 146, catR: 168, orbit0: 178, orbitMax: 280 };
+
+const timeSegments = (st) => [
+  { key: 'seen', label: 'Visto', min: st.seenMin, cls: 'stx-seg-seen' },
+  { key: 'rewatch', label: 'Rewatch', min: st.rewatchMin, cls: 'stx-seg-rewatch' },
+  { key: 'left', label: 'Resta sulle serie in corso', min: st.remainingMin, cls: 'stx-seg-left' },
+  { key: 'todo', label: "Lista d'attesa", min: st.backlogMin, cls: 'stx-seg-todo' },
+];
+
+const layoutRing = (segs) => {
+  const total = segs.reduce((s, x) => s + x.min, 0);
+  const live = segs.filter(s => s.min > 0).length;
+  const gap = live > 1 ? 0.04 : 0;
+  const avail = Math.PI * 2 - gap * live;
+  let a = gap / 2;
+  return segs.map(s => {
+    if (!(s.min > 0) || !total) return { ...s, a0: null, a1: null, pct: 0 };
+    const span = (avail * s.min) / total;
+    const out = { ...s, a0: a, a1: a + span, pct: s.min / total };
+    a += span + gap;
+    return out;
+  });
+};
+
+// Raggi raggruppati per categoria, nell'ordine della libreria; dentro una
+// categoria dal piu' lungo al piu' corto. La lunghezza segue la radice del
+// tempo: una serie da 200 ore non schiaccia a zero un film-evento da 2.
+const layoutOrbit = (orbit) => {
+  const groups = [];
+  for (const o of orbit) {
+    let g = groups[groups.length - 1];
+    if (!g || g.cat !== o.cat) { g = { cat: o.cat, items: [] }; groups.push(g); }
+    g.items.push(o);
+  }
+  groups.forEach(g => g.items.sort((a, b) => b.min - a.min || a.title.localeCompare(b.title)));
+  const n = orbit.length;
+  const gap = groups.length > 1 ? Math.min(0.07, (Math.PI * 2 * 0.22) / groups.length) : 0;
+  const step = n ? (Math.PI * 2 - gap * groups.length) / n : 0;
+  const maxMin = Math.max(1, ...orbit.map(o => o.min));
+  const span = NUCLEUS.orbitMax - NUCLEUS.orbit0 - 6;
+  const spikes = [], arcs = [];
+  let a = gap / 2;
+  groups.forEach((g, gi) => {
+    const start = a;
+    for (const o of g.items) {
+      spikes.push({ ...o, a: a + step / 2, len: 6 + Math.sqrt(o.min / maxMin) * span, group: gi });
+      a += step;
+    }
+    arcs.push({ cat: g.cat, a0: start, a1: a, count: g.items.length, min: g.items.reduce((s, o) => s + o.min, 0) });
+    a += gap;
+  });
+  return { spikes, arcs, step };
+};
+
+const renderNucleus = (st, unit) => {
+  const { c } = NUCLEUS;
+  const orbit = layoutOrbit(st.orbit);
+  const ring = layoutRing(timeSegments(st));
+  const total = st.seenMin + st.rewatchMin;
+  const spikeLine = (s, i, withData) => {
+    const [x0, y0] = polarXY(c, c, NUCLEUS.orbit0, s.a);
+    const [x1, y1] = polarXY(c, c, NUCLEUS.orbit0 + s.len, s.a);
+    return `<line class="stx-spike ${statsTier(s.rating)}"${withData ? ` data-i="${i}"` : ''} x1="${round1(x0)}" y1="${round1(y0)}" x2="${round1(x1)}" y2="${round1(y1)}"/>`;
+  };
+  const lines = (withData) => orbit.spikes.map((s, i) => spikeLine(s, i, withData)).join('');
+  const liveDots = orbit.spikes.map(s => {
+    if (!s.live) return '';
+    const [x, y] = polarXY(c, c, NUCLEUS.orbit0 + s.len + 7, s.a);
+    return `<circle class="stx-live-dot" cx="${round1(x)}" cy="${round1(y)}" r="3"/>`;
+  }).join('');
+  const catArcs = orbit.arcs.map((g, gi) => `<path class="stx-cat-arc" data-g="${gi}" d="${arcPath(c, c, NUCLEUS.catR, g.a0 + 0.006, Math.max(g.a0 + 0.012, g.a1 - 0.006))}"/>`).join('');
+  const segs = (withData) => ring.map((s, i) => (s.a0 == null ? ''
+    : `<path class="stx-tseg ${s.cls}"${withData ? ` data-seg="${i}"` : ''} d="${arcPath(c, c, NUCLEUS.ring, s.a0, s.a1)}"/>`)).join('');
+  const guides = [NUCLEUS.guide, NUCLEUS.orbitMax + 12].map(r => `<circle class="stx-guide" cx="${c}" cy="${c}" r="${r}"/>`).join('');
+  // Tacche del quadrante: una ogni 10 gradi, piu' lunghe ai quarti.
+  const ticks = Array.from({ length: 36 }, (_, k) => {
+    const a = (k * Math.PI) / 18;
+    const [x0, y0] = polarXY(c, c, NUCLEUS.guide - (k % 9 ? 4 : 9), a);
+    const [x1, y1] = polarXY(c, c, NUCLEUS.guide, a);
+    return `<line class="stx-tick" x1="${round1(x0)}" y1="${round1(y0)}" x2="${round1(x1)}" y2="${round1(y1)}"/>`;
+  }).join('');
+
+  st.ui.orbit = orbit;
+  st.ui.ring = ring;
+
+  return `
+  <div class="stx-nucleus" data-nucleus>
+    <div class="stx-bezel" aria-hidden="true"></div>
+    <div class="stx-orbit-wrap" tabindex="0" role="group" aria-roledescription="grafico"
+      aria-label="${escapeHtml(`Orbita di ${orbit.spikes.length} serie: ogni raggio è una serie, lungo quanto il tempo che ci hai passato e colorato secondo il tuo voto. Usa le frecce per scorrerle e Invio per aprire la scheda.`)}">
+      <svg class="stx-orbit" viewBox="0 0 600 600" aria-hidden="true" focusable="false">
+        <defs><filter id="stxBloom" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="5"/></filter></defs>
+        <g class="stx-guides">${guides}${ticks}</g>
+        <g class="stx-cat-arcs">${catArcs}</g>
+        <g class="stx-tring-glow" filter="url(#stxBloom)">${segs(false)}</g>
+        <g class="stx-tring">${segs(true)}</g>
+        <g class="stx-spikes-glow" filter="url(#stxBloom)">${lines(false)}</g>
+        <g class="stx-spikes">${lines(true)}${liveDots}</g>
+      </svg>
+    </div>
+    <div class="stx-readout" aria-live="polite">
+      <span class="stx-readout-title" data-r="title" hidden></span>
+      <span class="stx-readout-value" data-r="value">${fmtSpan(total, unit)}</span>
+      <button type="button" class="stx-unit" data-unit aria-label="Unità: ${unit.label}. Cambia unità">${unit.label}</button>
+      <span class="stx-readout-sub" data-r="sub">di visione, rewatch compresi</span>
+    </div>
+  </div>`;
+};
+
+// ---- impronta a cinque assi ----
+const RADAR = { w: 440, h: 300, cx: 220, cy: 156, r: 96 };
+const radarPoints = (vals) => vals
+  .map((v, k) => polarXY(RADAR.cx, RADAR.cy, (RADAR.r * Math.max(0, Math.min(10, v || 0))) / 10, (k * 2 * Math.PI) / vals.length))
+  .map(([x, y]) => `${round1(x)},${round1(y)}`).join(' ');
+
+const renderRadar = (axes) => {
+  const n = axes.length;
+  const ang = (k) => (k * 2 * Math.PI) / n;
+  const grid = [2, 4, 6, 8, 10].map(l => `<polygon class="stx-radar-grid${l === 10 ? ' is-outer' : ''}" points="${radarPoints(Array(n).fill(l))}"/>`).join('');
+  const spokes = axes.map((_, k) => {
+    const [x, y] = polarXY(RADAR.cx, RADAR.cy, RADAR.r, ang(k));
+    return `<line class="stx-radar-spoke" x1="${RADAR.cx}" y1="${RADAR.cy}" x2="${round1(x)}" y2="${round1(y)}"/>`;
+  }).join('');
+  const vals = axes.map(a => a.avg ?? 0);
+  const dots = vals.map((v, k) => {
+    const [x, y] = polarXY(RADAR.cx, RADAR.cy, (RADAR.r * v) / 10, ang(k));
+    return `<circle class="stx-radar-dot" cx="${round1(x)}" cy="${round1(y)}" r="3.5"/>`;
+  }).join('');
+  const labels = axes.map((a, k) => {
+    const s = Math.sin(ang(k)), co = Math.cos(ang(k));
+    const [x, y] = polarXY(RADAR.cx, RADAR.cy, RADAR.r + 18, ang(k));
+    const anchor = Math.abs(s) < 0.2 ? 'middle' : (s > 0 ? 'start' : 'end');
+    const yy = co > 0.5 ? y - 22 : (co < -0.5 ? y + 8 : y - 8);
+    return `<text class="stx-radar-label" x="${round1(x)}" y="${round1(yy)}" text-anchor="${anchor}">${escapeHtml(a.label)}<tspan class="stx-radar-num" x="${round1(x)}" dy="1.35em" data-axis="${k}">${a.avg != null ? fmtVote(a.avg) : '—'}</tspan></text>`;
+  }).join('');
+  return `<div class="stx-radar">
+    <svg viewBox="0 0 ${RADAR.w} ${RADAR.h}" role="img" aria-label="${escapeHtml(`Media per aspetto: ${axes.map(a => `${a.label} ${a.avg != null ? fmtVote(a.avg) : 'senza voti'}`).join(', ')}`)}">
+      <defs><filter id="stxRadarBloom" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="6"/></filter></defs>
+      ${grid}${spokes}
+      <polygon class="stx-radar-avg-glow" filter="url(#stxRadarBloom)" points="${radarPoints(vals)}"/>
+      <polygon class="stx-radar-avg" points="${radarPoints(vals)}"/>
+      <polygon class="stx-radar-ghost" points="${radarPoints(vals)}"/>
+      ${dots}${labels}
+    </svg>
+    <p class="stx-radar-key">
+      <span class="stx-key stx-key-avg" aria-hidden="true"></span><span>La tua media</span>
+      <span class="stx-key stx-key-ghost" aria-hidden="true"></span><span data-ghost-label>Passa su una serie in classifica per confrontarla</span>
+    </p>
+  </div>`;
+};
+
+// ---- tu e il pubblico ----
+const SCATTER = { w: 640, h: 360, l: 38, r: 14, t: 14, b: 34 };
+const renderScatter = (pts, ui) => {
+  const { w, h, l, r, t, b } = SCATTER;
+  const vals = pts.flatMap(p => [p.avg, p.tmdb]);
+  const lo = Math.max(0, Math.floor(Math.min(...vals) - 0.4));
+  const hi = 10;
+  const sx = (v) => l + ((v - lo) / (hi - lo)) * (w - l - r);
+  const sy = (v) => h - b - ((v - lo) / (hi - lo)) * (h - t - b);
+  const grid = [];
+  for (let v = lo; v <= hi; v++) {
+    grid.push(`<line class="stx-sc-grid" x1="${round1(sx(v))}" y1="${t}" x2="${round1(sx(v))}" y2="${h - b}"/>`);
+    grid.push(`<line class="stx-sc-grid" x1="${l}" y1="${round1(sy(v))}" x2="${w - r}" y2="${round1(sy(v))}"/>`);
+    grid.push(`<text class="stx-sc-tick" x="${round1(sx(v))}" y="${h - b + 18}" text-anchor="middle">${v}</text>`);
+    grid.push(`<text class="stx-sc-tick" x="${l - 10}" y="${round1(sy(v) + 4)}" text-anchor="end">${v}</text>`);
+  }
+  // Fascia "la pensiamo uguale": mezzo punto sopra e sotto la diagonale.
+  const band = [[lo, lo + 0.5], [hi - 0.5, hi], [hi, hi], [hi, hi - 0.5], [lo + 0.5, lo], [lo, lo]]
+    .map(([x, y]) => `${round1(sx(x))},${round1(sy(y))}`).join(' ');
+  ui.scatter = pts.map(p => ({ ...p, x: sx(p.tmdb), y: sy(p.avg) }));
+  const dots = ui.scatter.map((p, i) => `<circle class="stx-sc-dot ${p.diff > 0.5 ? 'stx-up' : (p.diff < -0.5 ? 'stx-down' : 'stx-even')}" data-i="${i}" cx="${round1(p.x)}" cy="${round1(p.y)}" r="5"/>`).join('');
+  return `<div class="stx-scatter">
+    <svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${escapeHtml(`Il tuo voto contro quello di TMDB per ${pts.length} serie. Sopra la diagonale le serie che ti piacciono più che al pubblico, sotto quelle che ti piacciono meno.`)}">
+      ${grid.join('')}
+      <polygon class="stx-sc-band" points="${band}"/>
+      <line class="stx-sc-diag" x1="${round1(sx(lo))}" y1="${round1(sy(lo))}" x2="${round1(sx(hi))}" y2="${round1(sy(hi))}"/>
+      <text class="stx-sc-zone" x="${l + 12}" y="${t + 18}">Ti piacciono più che al pubblico</text>
+      <text class="stx-sc-zone" x="${w - r - 12}" y="${h - b - 12}" text-anchor="end">Ti piacciono meno</text>
+      <g class="stx-sc-dots">${dots}</g>
+      <circle class="stx-sc-focus" cx="-20" cy="-20" r="11"/>
+    </svg>
+    <p class="stx-axis-note">In orizzontale il voto TMDB, in verticale il tuo. Ogni punto apre la sua serie.</p>
+  </div>`;
+};
+
+// ---- diario ----
+const DIARY = { w: 640, h: 180, t: 24, b: 8 };
+const renderDiary = (months, ui) => {
+  const { w, h, t, b } = DIARY;
+  const step = w / months.length;
+  const xs = (i) => step * (i + 0.5);
+  const max = Math.max(1, ...months.map(m => Math.max(m.finished, m.started)));
+  const y = (v) => h - b - (v / max) * (h - t - b);
+  const fin = months.map((m, i) => [xs(i), y(m.finished)]);
+  const sta = months.map((m, i) => [xs(i), y(m.started)]);
+  const finLine = smoothPath(fin);
+  const area = `${finLine}L${round1(xs(months.length - 1))} ${h - b}L${round1(xs(0))} ${h - b}Z`;
+  const levels = [max, max / 2].map(v => `<line class="stx-dy-grid" x1="0" y1="${round1(y(v))}" x2="${w}" y2="${round1(y(v))}"/>`).join('');
+  ui.months = months.map((m, i) => ({ ...m, x: xs(i) }));
+  // Il grafico si allarga col contenitore e resta alto uguale
+  // (preserveAspectRatio="none", tratti con vector-effect): i numeri e i mesi
+  // stanno sotto, in HTML, dove il testo non si deforma.
+  return `<div class="stx-diary">
+    <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(`Serie finite e iniziate negli ultimi 12 mesi: ${months.map(m => `${m.long} ${m.finished} finite, ${m.started} iniziate`).join('; ')}`)}">
+      <defs>
+        <linearGradient id="stxDiaryFill" x1="0" y1="0" x2="0" y2="1"><stop class="stx-dy-stop-top" offset="0"/><stop class="stx-dy-stop-bottom" offset="1"/></linearGradient>
+      </defs>
+      ${levels}
+      <line class="stx-dy-base" x1="0" y1="${h - b}" x2="${w}" y2="${h - b}"/>
+      <path class="stx-dy-area" d="${area}" fill="url(#stxDiaryFill)"/>
+      <path class="stx-dy-started" d="${smoothPath(sta)}"/>
+      <path class="stx-dy-line" d="${finLine}"/>
+      <line class="stx-dy-scrub" x1="-10" y1="${t - 14}" x2="-10" y2="${h - b}"/>
+    </svg>
+    <div class="stx-months" role="group" aria-label="Mesi">${months.map((m, i) => `<button type="button" class="stx-month" ${m.finished || m.started ? `data-drill="month:${i}" aria-expanded="false"` : 'disabled'} aria-label="${escapeHtml(`${m.long}: ${m.finished} finite, ${m.started} iniziate`)}"><b>${m.finished || ''}</b><span>${escapeHtml(m.label)}</span></button>`).join('')}</div>
+    <p class="stx-radar-key"><span class="stx-key stx-key-avg" aria-hidden="true"></span><span>Finite</span><span class="stx-key stx-key-dash" aria-hidden="true"></span><span>Iniziate</span></p>
+  </div>`;
+};
+
+const mapRows = (map, limit) => [...map.entries()]
+  .sort((a, b) => b[1].count - a[1].count || String(a[0]).localeCompare(String(b[0])))
+  .slice(0, limit)
+  .map(([label, e]) => ({ label: String(label), value: e.count, rating: e.rated ? e.ratingSum / e.rated : null, titles: e.titles }));
+
+const renderStatisticsBody = (st, { unit = STATS_UNITS[0] } = {}) => {
+  // Cio' che il disegno lascia ai gestori degli eventi: geometria dei grafici
+  // e, per ogni elemento che si apre, l'elenco delle serie dietro al numero.
+  st.ui = { drill: {} };
+  const rated = new Map(st.rated.map(r => [r.title, r.avg]));
+  const drill = (key, label, titles) => {
+    st.ui.drill[key] = {
+      label,
+      items: [...new Set(titles)].map(t => ({ title: t, rating: rated.get(t) ?? null }))
+        .sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1) || a.title.localeCompare(b.title)),
+    };
+  };
+
+  // ---- Panoramica ----
+  const toWatch = st.backlogMin + st.remainingMin;
+  const everything = st.seenMin + st.rewatchMin + toWatch;
+  const totalEpisodes = st.uniqueEpisodes + st.rewatchEpisodes;
   const kpis = `<div class="stx-kpis">
-    ${statsKpi('Serie viste', fmtInt(st.seen), `su ${fmtInt(st.shows)} in libreria · ${fmtInt(st.watching)} in corso · ${fmtInt(st.todo)} da vedere`)}
-    ${statsKpi('Visioni totali', fmtInt(st.viewings), st.rewatchViews ? `di cui ${fmtInt(st.rewatchViews)} rewatch su ${fmtInt(st.rewatchedShows)} serie rivist${st.rewatchedShows === 1 ? 'a' : 'e'}` : 'nessun rewatch')}
-    ${statsKpi('Tempo di visione', fmtHours(hoursSeen), `circa ${fmtInt(hoursSeen / 1440)} giorni di fila`, true)}
-    ${statsKpi('Episodi visti', fmtInt(st.uniqueEpisodes + st.rewatchEpisodes), st.rewatchEpisodes ? `di cui ${fmtInt(st.rewatchEpisodes)} in rewatch` : `${fmtInt(st.seasonsSeen)} stagioni`)}
-    ${statsKpi('Voto medio', st.ratingMean != null ? st.ratingMean.toFixed(1) : '—', st.rated.length ? `${fmtInt(st.rated.length)} serie votate` : 'nessun voto')}
-    ${statsKpi('Da recuperare', fmtHours(st.backlogMin + st.remainingMin), `${fmtInt(st.todo)} in attesa${st.watching ? ` + ${fmtInt(st.watching)} in corso` : ''}`)}
+    ${statsKpi('Serie viste', fmtInt(st.seen), `su ${fmtInt(st.shows)} in libreria, ${fmtInt(st.watching)} in corso e ${fmtInt(st.todo)} da vedere`,
+      { meter: st.shows ? st.seen / st.shows : 0, meterLabel: `${fmtInt(st.seen)} viste su ${fmtInt(st.shows)}` })}
+    ${statsKpi('Visioni totali', fmtInt(st.viewings), st.rewatchViews ? `di cui ${fmtInt(st.rewatchViews)} rewatch su ${fmtInt(st.rewatchedShows)} serie rivist${st.rewatchedShows === 1 ? 'a' : 'e'}` : 'nessun rewatch',
+      { meter: st.viewings ? st.rewatchViews / st.viewings : 0, meterLabel: `Quota di rewatch: ${fmtInt(st.viewings ? (st.rewatchViews / st.viewings) * 100 : 0)}%`, tier: 'stx-meter-gold' })}
+    ${statsKpi('Episodi visti', fmtInt(totalEpisodes), st.rewatchEpisodes ? `di cui ${fmtInt(st.rewatchEpisodes)} in rewatch` : 'nessuno in rewatch',
+      { meter: totalEpisodes ? st.rewatchEpisodes / totalEpisodes : 0, meterLabel: `Episodi in rewatch: ${fmtInt(totalEpisodes ? (st.rewatchEpisodes / totalEpisodes) * 100 : 0)}%`, tier: 'stx-meter-gold' })}
+    ${statsKpi('Stagioni viste', fmtInt(st.seasonsSeen), st.seen ? `in media ${fmtDec(st.seasonsSeen / st.seen, 1)} per serie` : 'nessuna ancora')}
+    ${statsKpi('Voto medio', st.ratingMean != null ? fmtVote(st.ratingMean) : '—', st.rated.length ? `${fmtInt(st.rated.length)} serie votate, mediana ${fmtVote(st.ratingMedian)}` : 'nessun voto',
+      st.ratingMean != null ? { meter: st.ratingMean / 10, meterLabel: `${fmtVote(st.ratingMean)} su 10`, tier: `stx-meter-tier ${statsTier(st.ratingMean)}` } : {})}
+    ${statsKpi('Da recuperare', fmtHours(toWatch), `${fmtInt(st.todo)} in attesa e ${fmtInt(st.watching)} in corso`,
+      { meter: everything ? toWatch / everything : 0, meterLabel: `${fmtInt(everything ? (toWatch / everything) * 100 : 0)}% del tempo totale della libreria` })}
   </div>`;
 
-  const timeCard = statsCard('time', 'fa-clock', 'Tempo', `
-    ${statsStack([
-      { label: 'Visto', value: st.seenMin, display: fmtHours(st.seenMin), cls: 'stx-seg-seen' },
-      { label: 'Rewatch', value: st.rewatchMin, display: fmtHours(st.rewatchMin), cls: 'stx-seg-rewatch' },
-      { label: 'Resta sulle serie in corso', value: st.remainingMin, display: fmtHours(st.remainingMin), cls: 'stx-seg-left' },
-      { label: "Lista d'attesa", value: st.backlogMin, display: fmtHours(st.backlogMin), cls: 'stx-seg-todo' },
-    ], 'Ripartizione del tempo di visione')}
-    ${st.inProgress.length ? `<h4 class="stx-subhead">In corso</h4>
-      <ul class="stx-progress-list">${st.inProgress.map(p => `
-        <li>
-          <button type="button" class="stx-list-main" data-title="${escapeHtml(p.title)}"><span class="stx-list-title">${escapeHtml(p.title)}</span>
-          <span class="stx-list-sub">${fmtInt(p.watched)} di ${fmtInt(p.total)} episodi · ${fmtHours(p.leftMin)} alla fine</span></button>
-          <span class="stx-mini-track"><span class="stx-mini-fill" style="width:${p.pct}%"></span></span>
-        </li>`).join('')}</ul>` : ''}
-    <p class="stx-note">Episodi TMDB × durata media dell'episodio. Una serie vista due volte conta due volte; "Sto guardando" conta solo gli episodi spuntati.</p>`);
+  const ring = timeSegments(st);
+  const ringTotal = ring.reduce((a, s) => a + s.min, 0);
+  const orbitKey = `
+    <div class="stx-orbit-key">
+      <span class="stx-orbit-key-item"><span class="stx-key-ray stx-good" aria-hidden="true"></span>8 e più</span>
+      <span class="stx-orbit-key-item"><span class="stx-key-ray stx-mid" aria-hidden="true"></span>6-7</span>
+      <span class="stx-orbit-key-item"><span class="stx-key-ray stx-bad" aria-hidden="true"></span>4-5</span>
+      <span class="stx-orbit-key-item"><span class="stx-key-ray stx-awful" aria-hidden="true"></span>fino a 3</span>
+      <span class="stx-orbit-key-item"><span class="stx-key-ray stx-none" aria-hidden="true"></span>senza voto</span>
+      <span class="stx-orbit-key-item"><span class="stx-key-live" aria-hidden="true"></span>in corso</span>
+    </div>
+    <p class="stx-orbit-hint"><span class="stx-hint-hover">Passa sui raggi: ognuno è una serie, lungo quanto il tempo che ci hai passato. Clic per aprirla.</span><span class="stx-hint-touch">Tocca un raggio per leggerlo, toccalo di nuovo per aprire la serie.</span></p>`;
 
-  const stateCard = statsCard('state', 'fa-layer-group', 'Stato della libreria', `
-    ${statsStack([
-      { label: 'Viste', value: st.seen, display: fmtInt(st.seen), cls: 'stx-seg-seen' },
-      { label: 'In corso', value: st.watching, display: fmtInt(st.watching), cls: 'stx-seg-left' },
-      { label: 'Da vedere', value: st.todo, display: fmtInt(st.todo), cls: 'stx-seg-todo' },
-    ], 'Serie viste, in corso e da vedere')}
-    ${st.todoInNumbered.length ? `<p class="stx-note">Hanno il numerino sul poster ma <b>visioni a 0</b>, quindi non contano fra le viste: ${st.todoInNumbered.map(t => `<button type="button" class="stx-note-link" data-title="${escapeHtml(t)}">${escapeHtml(t)}</button>`).join(', ')}. Se le hai viste, metti 1 nelle visioni.</p>` : ''}
-    <h4 class="stx-subhead">Le serie che hai visto, su TMDB</h4>
-    ${statsStack([
-      { label: 'Concluse', value: st.tmdbStatus.ended, display: fmtInt(st.tmdbStatus.ended), cls: 'stx-seg-seen' },
-      { label: 'Ancora in produzione', value: st.tmdbStatus.returning, display: fmtInt(st.tmdbStatus.returning), cls: 'stx-seg-rewatch' },
-      { label: 'Cancellate', value: st.tmdbStatus.canceled, display: fmtInt(st.tmdbStatus.canceled), cls: 'stx-seg-todo' },
-      { label: 'Altro', value: st.tmdbStatus.other, display: fmtInt(st.tmdbStatus.other), cls: 'stx-seg-left' },
-    ], 'Stato di produzione delle serie viste')}
-    <div class="stx-facts">
-      <div class="stx-fact"><b>${fmtInt(st.awaitingSeason)}</b><span>serie viste aspettano una nuova stagione</span></div>
-      <div class="stx-fact"><b>${fmtInt(st.withNewEpisodes)}</b><span>hanno già un episodio annunciato</span></div>
-    </div>`);
+  const tLegend = `<ul class="stx-tlegend">${ring.map((s, i) => `
+    <li><button type="button" class="stx-tlegend-item" data-seg="${i}" ${s.min > 0 ? '' : 'disabled'}>
+      <span class="stx-dot ${s.cls}" aria-hidden="true"></span>
+      <span class="stx-tlegend-label">${escapeHtml(s.label)}</span>
+      <b>${fmtHours(s.min)}</b>
+      <span class="stx-tlegend-pct">${ringTotal ? `${fmtInt((s.min / ringTotal) * 100)}%` : '—'}</span>
+    </button></li>`).join('')}</ul>
+    <p class="stx-note">Episodi TMDB per durata media dell'episodio. Una serie vista due volte conta due volte; "Sto guardando" conta solo gli episodi spuntati.</p>`;
 
+  const inProgress = st.inProgress.length ? `<ul class="stx-progress-list">${st.inProgress.map(p => `
+      <li>
+        <button type="button" class="stx-list-main" data-title="${escapeHtml(p.title)}"><span class="stx-list-title">${escapeHtml(p.title)}</span>
+        <span class="stx-list-sub">${fmtInt(p.watched)} di ${fmtInt(p.total)} episodi, ${fmtHours(p.leftMin)} alla fine</span>
+        ${p.eta ? `<span class="stx-list-sub stx-eta">${escapeHtml(p.eta)}</span>` : ''}</button>
+        <span class="stx-progress-pct">${fmtInt(p.pct)}%</span>
+        <span class="stx-mini-track"><span class="stx-mini-fill" style="width:${p.pct}%"></span></span>
+      </li>`).join('')}</ul>` : '<p class="stx-empty">Niente in "Sto guardando" in questo momento.</p>';
+
+  const overview = statsSection('overview', 'Panoramica', `
+    <div class="stx-hero">
+      <div class="stx-hero-instrument">${renderNucleus(st, unit)}${orbitKey}</div>
+      ${kpis}
+    </div>
+    <div class="stx-grid">
+      ${statsPlate('Dove va il tempo', tLegend)}
+      ${statsPlate('In corso', inProgress, { sub: st.inProgress.length ? `${fmtInt(st.inProgress.length)} serie` : '' })}
+    </div>`, { quiet: true });
+
+  // ---- Voti ----
   const DIST_LABELS = ['≤4', '5', '6', '7', '8', '9', '10'];
   const DIST_TIER = [4, 5, 6, 7, 8, 9, 10];
-  const ratingsCard = st.rated.length ? statsCard('ratings', 'fa-star', 'Voti', `
+  st.distTitles.forEach((list, i) => drill(`dist:${i}`, `Voto ${DIST_LABELS[i]}`, list.map(r => r.title)));
+  const listOf = (rows, sub) => rows.map(r => ({ title: r.title, sub: sub(r), value: statsPill(r.avg), axes: axesOf(r.entry) }));
+  const meanDiff = st.vsTmdb.meanDiff;
+  const ratings = st.rated.length ? statsSection('ratings', 'Voti', `
     <div class="stx-facts">
-      <div class="stx-fact"><b>${st.ratingMean.toFixed(1)}</b><span>media</span></div>
-      <div class="stx-fact"><b>${st.ratingMedian.toFixed(1)}</b><span>mediana</span></div>
-      ${st.vsTmdb.meanDiff != null ? `<div class="stx-fact"><b>${st.vsTmdb.meanDiff >= 0.05 ? '+' : ''}${st.vsTmdb.meanDiff.toFixed(1)}</b><span>rispetto a TMDB (${Math.abs(st.vsTmdb.meanDiff) < 0.05 ? 'in linea con il pubblico' : st.vsTmdb.meanDiff > 0 ? 'sei più generoso' : 'sei più severo'})</span></div>` : ''}
+      <div class="stx-fact"><b>${fmtVote(st.ratingMean)}</b><span>media</span></div>
+      <div class="stx-fact"><b>${fmtVote(st.ratingMedian)}</b><span>mediana</span></div>
+      ${meanDiff != null ? `<div class="stx-fact"><b>${meanDiff >= 0.05 ? '+' : ''}${fmtVote(meanDiff)}</b><span>rispetto a TMDB: ${Math.abs(meanDiff) < 0.05 ? 'in linea con il pubblico' : meanDiff > 0 ? 'sei più generoso' : 'sei più severo'}</span></div>` : ''}
       ${st.seasonRated.length ? `<div class="stx-fact"><b>${fmtInt(st.seasonRated.length)}</b><span>stagioni votate</span></div>` : ''}
     </div>
-    <div class="stx-split">
-      <div>
-        <h4 class="stx-subhead">Distribuzione</h4>
-        ${statsColumns(st.distribution.map((v, i) => ({ label: DIST_LABELS[i], value: v, cls: statsTier(DIST_TIER[i]), title: `Voto ${DIST_LABELS[i]}: ${v} serie` })), 'Distribuzione dei voti')}
-      </div>
-      <div>
-        <h4 class="stx-subhead">Media per aspetto</h4>
-        ${statsBars(st.axes.filter(a => a.avg != null).map(a => ({ label: a.label, value: a.avg, display: a.avg.toFixed(1) })))}
-      </div>
+    <div class="stx-grid">
+      ${statsPlate('Spettro', statsPillars(st.distribution.map((v, i) => ({
+        label: DIST_LABELS[i], value: v, cls: statsTier(DIST_TIER[i]), drill: `dist:${i}`,
+        aria: `Voto ${DIST_LABELS[i]}: ${v} serie${v ? '. Mostra le serie' : ''}`,
+      })), 'Distribuzione dei voti'), { sub: 'tocca una colonna', drill: true })}
+      ${statsPlate('Impronta', renderRadar(st.axes), { sub: 'media per aspetto' })}
     </div>
-    <div class="stx-split">
-      <div>
-        <h4 class="stx-subhead">Le migliori</h4>
-        ${statsList(st.topRated.map(r => ({ title: r.title, sub: escapeHtml(r.cat), value: `<span class="stx-pill ${statsTier(r.avg)}">${r.avg.toFixed(1)}</span>` })))}
-      </div>
-      <div>
-        <h4 class="stx-subhead">Le peggiori</h4>
-        ${statsList(st.bottomRated.map(r => ({ title: r.title, sub: escapeHtml(r.cat), value: `<span class="stx-pill ${statsTier(r.avg)}">${r.avg.toFixed(1)}</span>` })))}
-      </div>
+    <div class="stx-grid">
+      ${statsPlate('Le migliori', statsList(listOf(st.topRated, r => escapeHtml(r.cat))))}
+      ${statsPlate('Le peggiori', statsList(listOf(st.bottomRated, r => escapeHtml(r.cat))))}
     </div>
-    ${st.seasonRated.length ? `<h4 class="stx-subhead">Stagioni meglio votate</h4>
-      ${statsList(st.seasonRated.slice(0, 3).map(r => ({ title: r.title, sub: `Stagione ${escapeHtml(r.season)}`, value: `<span class="stx-pill ${statsTier(r.avg)}">${r.avg.toFixed(1)}</span>` })))}` : ''}`, { wide: true })
-    : statsCard('ratings', 'fa-star', 'Voti', '<p class="stx-empty">Nessuna serie votata ancora.</p>', { wide: true });
+    ${st.seasonRated.length ? statsPlate('Stagioni meglio votate',
+      statsList(st.seasonRated.slice(0, 3).map(r => ({ title: r.title, sub: `Stagione ${escapeHtml(r.season)}`, value: statsPill(r.avg), axes: axesOf(r.entry), axesLabel: `${r.title}, stagione ${r.season}` }))), { wide: true }) : ''}`)
+    : statsSection('ratings', 'Voti', '<p class="stx-empty">Nessuna serie votata ancora.</p>');
 
-  const diffPill = (d) => `<span class="stx-diff ${d > 0 ? 'stx-diff-up' : 'stx-diff-down'}">${d > 0 ? '+' : ''}${d.toFixed(1)}</span>`;
-  const vsCard = st.vsTmdb.count ? statsCard('vs', 'fa-scale-balanced', 'Tu contro TMDB', `
-    <div class="stx-split">
-      <div>
-        <h4 class="stx-subhead">Ti piacciono più che al pubblico</h4>
-        ${statsList(st.vsTmdb.above.map(r => ({ title: r.title, sub: `tu ${r.avg.toFixed(1)} · TMDB ${r.tmdb.toFixed(1)}`, value: diffPill(r.diff) })), { ordered: false })}
-      </div>
-      <div>
-        <h4 class="stx-subhead">Ti piacciono meno</h4>
-        ${statsList(st.vsTmdb.below.map(r => ({ title: r.title, sub: `tu ${r.avg.toFixed(1)} · TMDB ${r.tmdb.toFixed(1)}`, value: diffPill(r.diff) })), { ordered: false })}
+  // ---- Tu e il pubblico ----
+  const diffPill = (d) => `<span class="stx-diff ${d > 0 ? 'stx-diff-up' : 'stx-diff-down'}">${d > 0 ? '+' : ''}${fmtVote(d)}</span>`;
+  const vsLine = (r) => `tu ${fmtVote(r.avg)}, TMDB ${fmtVote(r.tmdb)}`;
+  const vs = st.vsTmdb.count ? statsSection('vs', 'Tu e il pubblico', `
+    <div class="stx-grid stx-grid-feature">
+      ${statsPlate('', renderScatter(st.vsTmdb.all, st.ui))}
+      <div class="stx-col">
+        ${statsPlate('Ti piacciono più che al pubblico', statsList(st.vsTmdb.above.map(r => ({ title: r.title, sub: vsLine(r), value: diffPill(r.diff) })), { ordered: false }))}
+        ${statsPlate('Ti piacciono meno', statsList(st.vsTmdb.below.map(r => ({ title: r.title, sub: vsLine(r), value: diffPill(r.diff) })), { ordered: false }))}
       </div>
     </div>`, { sub: `${fmtInt(st.vsTmdb.count)} serie a confronto` }) : '';
 
-  const mapRows = (map, limit) => [...map.entries()]
-    .sort((a, b) => b[1].count - a[1].count || String(a[0]).localeCompare(String(b[0])))
-    .slice(0, limit)
-    .map(([label, e]) => ({ label: String(label), value: e.count, rating: e.rated ? e.ratingSum / e.rated : null }));
-
-  const genresCard = statsCard('genres', 'fa-masks-theater', 'Generi', statsBars(mapRows(st.genres, 8), { showRating: true }), { sub: 'serie · voto medio' });
-  const networksCard = statsCard('networks', 'fa-tv', 'Reti e piattaforme', statsBars(mapRows(st.networks, 8), { showRating: true }), { sub: 'serie · voto medio' });
-
+  // ---- Gusti ----
+  const genreRows = mapRows(st.genres, 8);
+  const networkRows = mapRows(st.networks, 8);
+  genreRows.forEach((r, i) => drill(`genre:${i}`, r.label, r.titles));
+  networkRows.forEach((r, i) => drill(`net:${i}`, r.label, r.titles));
   const decades = [...st.decades.entries()].sort((a, b) => a[0] - b[0]);
-  const decadesCard = statsCard('decades', 'fa-calendar', 'Anno di uscita', decades.length
-    ? statsColumns(decades.map(([dec, e]) => ({ label: `'${String(dec).slice(2)}`, value: e.count, title: `Anni ${dec}: ${e.count} serie${e.rated ? `, voto medio ${(e.ratingSum / e.rated).toFixed(1)}` : ''}` })), 'Serie per decennio di uscita')
-    : '<p class="stx-empty">Nessun dato ancora.</p>', { sub: 'per decennio' });
+  decades.forEach(([dec, e], i) => drill(`dec:${i}`, `Anni ${dec}`, e.titles));
+  const tastes = statsSection('tastes', 'Gusti', `
+    <div class="stx-grid">
+      ${statsPlate('Generi', statsBars(genreRows, 'genre'), { sub: 'serie e voto medio', drill: true })}
+      ${statsPlate('Reti e piattaforme', statsBars(networkRows, 'net'), { sub: 'serie e voto medio', drill: true })}
+    </div>
+    ${statsPlate('Anno di uscita', decades.length
+      ? statsPillars(decades.map(([dec, e], i) => ({
+        label: `'${String(dec).slice(2)}`, value: e.count, drill: `dec:${i}`,
+        aria: `Anni ${dec}: ${e.count} serie${e.rated ? `, voto medio ${fmtVote(e.ratingSum / e.rated)}` : ''}. Mostra le serie`,
+      })), 'Serie per decennio di uscita')
+      : STATS_EMPTY, { sub: 'per decennio', wide: true, drill: true })}`);
 
-  const catsCard = statsCard('cats', 'fa-folder-tree', 'Categorie', `
-    <div class="stx-table-wrap"><table class="stx-table">
+  // ---- Diario ----
+  st.months.forEach((m, i) => drill(`month:${i}`, m.long, [...m.finishedTitles, ...m.startedTitles]));
+  const hasDiary = st.finished.length || Object.keys(st.startedByMonth).length;
+  const diary = statsSection('diary', 'Diario', hasDiary ? `
+    ${statsPlate('Ultimi 12 mesi', renderDiary(st.months, st.ui), { sub: 'tocca un mese per le serie', wide: true, drill: true })}
+    <div class="stx-facts">
+      ${st.avgDaysToFinish != null ? `<div class="stx-fact"><b>${fmtInt(st.avgDaysToFinish)}</b><span>giorni in media per finire una serie</span></div>` : ''}
+      ${st.fastestBinge ? `<div class="stx-fact"><b>${fmtDec(st.fastestBinge.perDay, 1)}</b><span>episodi al giorno: il binge più rapido, <button type="button" class="stx-note-link" data-title="${escapeHtml(st.fastestBinge.title)}">${escapeHtml(st.fastestBinge.title)}</button></span></div>` : ''}
+    </div>` : '<p class="stx-empty">Il diario si riempie da solo quando sposti una serie dentro e fuori da "Sto guardando".</p>');
+
+  // ---- Libreria ----
+  const tags = mapRows(st.tags, 20);
+  tags.forEach((t, i) => drill(`tag:${i}`, `Tag "${t.label}"`, t.titles));
+  const library = statsSection('library', 'Libreria', `
+    <div class="stx-grid">
+      ${statsPlate('Stato', `${statsStack([
+        { label: 'Viste', value: st.seen, display: fmtInt(st.seen), cls: 'stx-seg-seen' },
+        { label: 'In corso', value: st.watching, display: fmtInt(st.watching), cls: 'stx-seg-left' },
+        { label: 'Da vedere', value: st.todo, display: fmtInt(st.todo), cls: 'stx-seg-todo' },
+      ], 'Serie viste, in corso e da vedere')}
+      ${st.todoInNumbered.length ? `<p class="stx-note">Hanno il numerino sul poster ma <b>visioni a 0</b>, quindi non contano fra le viste: ${st.todoInNumbered.map(t => `<button type="button" class="stx-note-link" data-title="${escapeHtml(t)}">${escapeHtml(t)}</button>`).join(', ')}. Se le hai viste, metti 1 nelle visioni.</p>` : ''}`)}
+      ${statsPlate('Le serie che hai visto, su TMDB', `${statsStack([
+        { label: 'Concluse', value: st.tmdbStatus.ended, display: fmtInt(st.tmdbStatus.ended), cls: 'stx-seg-seen' },
+        { label: 'Ancora in produzione', value: st.tmdbStatus.returning, display: fmtInt(st.tmdbStatus.returning), cls: 'stx-seg-rewatch' },
+        { label: 'Cancellate', value: st.tmdbStatus.canceled, display: fmtInt(st.tmdbStatus.canceled), cls: 'stx-seg-todo' },
+        { label: 'Altro', value: st.tmdbStatus.other, display: fmtInt(st.tmdbStatus.other), cls: 'stx-seg-left' },
+      ], 'Stato di produzione delle serie viste')}
+      <div class="stx-facts">
+        <div class="stx-fact"><b>${fmtInt(st.awaitingSeason)}</b><span>serie viste aspettano una nuova stagione</span></div>
+        <div class="stx-fact"><b>${fmtInt(st.withNewEpisodes)}</b><span>hanno già un episodio annunciato</span></div>
+      </div>`)}
+    </div>
+    ${statsPlate('Categorie', `<div class="stx-table-wrap"><table class="stx-table">
       <thead><tr><th scope="col">Categoria</th><th scope="col">Serie</th><th scope="col">Viste</th><th scope="col" title="Rewatch compresi">Visioni</th><th scope="col">Voto</th></tr></thead>
       <tbody>${st.categories.map(c => `<tr>
         <th scope="row"><i class="fas ${STATS_CAT_ICON[c.type] || STATS_CAT_ICON.custom}" aria-hidden="true"></i>${escapeHtml(c.name)}</th>
         <td>${fmtInt(c.shows)}</td>
         <td><span class="stx-mini-track"><span class="stx-mini-fill" style="width:${c.shows ? (c.seen / c.shows) * 100 : 0}%"></span></span>${fmtInt(c.seen)}</td>
         <td>${c.views ? fmtInt(c.views) : '—'}</td>
-        <td>${c.rated ? `<span class="stx-pill ${statsTier(c.ratingSum / c.rated)}">${(c.ratingSum / c.rated).toFixed(1)}</span>` : '—'}</td>
+        <td>${c.rated ? statsPill(c.ratingSum / c.rated) : '—'}</td>
       </tr>`).join('')}</tbody>
-    </table></div>`, { wide: true });
+    </table></div>`, { wide: true })}
+    <div class="stx-grid">
+      ${statsPlate('Le più riviste', statsList(st.rewatched.slice(0, 6).map(r => ({ title: r.title, sub: escapeHtml(r.cat), value: `<span class="stx-count">${escapeHtml(formatViews(r.views).replace(' volte', '×'))}</span>` }))),
+        { sub: st.rewatchedShows ? `${fmtInt(st.rewatchedShows)} serie, ${fmtInt(st.rewatchViews)} rewatch` : '', wide: !tags.length })}
+      ${tags.length ? statsPlate('Tag', `<div class="stx-chips">${tags.map((t, i) => `<button type="button" class="stx-chip-static" data-drill="tag:${i}" aria-expanded="false">${escapeHtml(t.label)}<b>${fmtInt(t.value)}</b></button>`).join('')}</div>`, { drill: true }) : ''}
+    </div>`);
 
-  const hasDiary = st.finished.length || Object.keys(st.startedByMonth).length;
-  const diaryCard = statsCard('diary', 'fa-book', 'Diario', hasDiary ? `
-    <h4 class="stx-subhead">Serie finite negli ultimi 12 mesi</h4>
-    ${statsColumns(st.months.map(m => ({ label: m.label, value: m.finished, title: `${m.long}: ${m.finished} finite, ${m.started} iniziate` })), 'Serie finite per mese')}
-    <div class="stx-facts">
-      ${st.avgDaysToFinish != null ? `<div class="stx-fact"><b>${fmtInt(st.avgDaysToFinish)}</b><span>giorni in media per finire una serie</span></div>` : ''}
-      ${st.fastestBinge ? `<div class="stx-fact"><b>${fmtDec(st.fastestBinge.perDay, 1)}</b><span>episodi al giorno: il binge più rapido, ${escapeHtml(st.fastestBinge.title)}</span></div>` : ''}
-    </div>` : '<p class="stx-empty">Il diario si riempie da solo quando sposti una serie dentro e fuori da "Sto guardando".</p>');
+  return `${overview}${ratings}${vs}${tastes}${diary}${library}`;
+};
 
-  const rewatchCard = statsCard('rewatch', 'fa-rotate', 'Le più riviste',
-    statsList(st.rewatched.slice(0, 6).map(r => ({ title: r.title, sub: escapeHtml(r.cat), value: `<span class="stx-count">${escapeHtml(formatViews(r.views).replace(' volte', '×'))}</span>` }))),
-    { sub: st.rewatchedShows ? `${fmtInt(st.rewatchedShows)} serie · ${fmtInt(st.rewatchViews)} rewatch` : '' });
+// ---------- interazione ----------
+// Un solo suggerimento a comparsa, in <body> con position:fixed come i menu
+// (vedi openFloatingMenu): dentro la modale lo taglierebbe lo scorrimento.
+const statsTip = (() => {
+  let el = null;
+  const ensure = () => {
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'stx-tip';
+      el.setAttribute('aria-hidden', 'true');
+      el.hidden = true;
+      document.body.appendChild(el);
+    }
+    return el;
+  };
+  return {
+    show(html, x, y) {
+      const tip = ensure();
+      tip.innerHTML = html;
+      tip.hidden = false;
+      const w = tip.offsetWidth, h = tip.offsetHeight;
+      const vw = window.innerWidth, vh = window.innerHeight;
+      let left = x + 16, top = y - h - 14;
+      if (left + w > vw - 8) left = x - w - 16;
+      if (top < 8) top = y + 18;
+      tip.style.left = `${Math.max(8, Math.min(left, vw - w - 8))}px`;
+      tip.style.top = `${Math.max(8, Math.min(top, vh - h - 8))}px`;
+    },
+    hide() { if (el) el.hidden = true; },
+    destroy() { el?.remove(); el = null; },
+  };
+})();
 
-  const tags = mapRows(st.tags, 20);
-  const tagsCard = tags.length ? statsCard('tags', 'fa-tags', 'Tag', `<div class="stx-chips">${tags.map(t => `<span class="stx-chip-static">${escapeHtml(t.label)}<b>${fmtInt(t.value)}</b></span>`).join('')}</div>`, { wide: true }) : '';
+// Coordinate del puntatore nel sistema del viewBox (gli SVG si scalano col
+// contenitore; il calcolo dal riquadro non dipende da getScreenCTM).
+const svgPoint = (svg, e, w, h) => {
+  const r = svg.getBoundingClientRect();
+  return { x: ((e.clientX - r.left) / r.width) * w, y: ((e.clientY - r.top) / r.height) * h };
+};
 
-  return `${kpis}<div class="stx-grid">${timeCard}${stateCard}${ratingsCard}${vsCard}${genresCard}${networksCard}${decadesCard}${diaryCard}${rewatchCard}${catsCard}${tagsCard}</div>`;
+const wireNucleus = (root, st, state) => {
+  const nucleus = root.querySelector('[data-nucleus]');
+  if (!nucleus) return;
+  const svg = nucleus.querySelector('.stx-orbit');
+  const wrap = nucleus.querySelector('.stx-orbit-wrap');
+  const out = {
+    title: nucleus.querySelector('[data-r="title"]'),
+    value: nucleus.querySelector('[data-r="value"]'),
+    sub: nucleus.querySelector('[data-r="sub"]'),
+    unit: nucleus.querySelector('[data-unit]'),
+  };
+  const { spikes, arcs } = st.ui.orbit;
+  const ring = st.ui.ring;
+  const spikeEls = [...svg.querySelectorAll('.stx-spikes .stx-spike')];
+  const segEls = [...svg.querySelectorAll('.stx-tring .stx-tseg')];
+  const arcEls = [...svg.querySelectorAll('.stx-cat-arc')];
+  const legendEls = [...root.querySelectorAll('.stx-tlegend-item')];
+  const ringTotal = ring.reduce((a, s) => a + s.min, 0);
+  let active = null; // { kind: 'spike'|'seg', i }
+
+  const paintReadout = () => {
+    const unit = STATS_UNITS[state.unit];
+    out.unit.textContent = unit.label;
+    out.unit.setAttribute('aria-label', `Unità: ${unit.label}. Cambia unità`);
+    if (active?.kind === 'spike') {
+      const s = spikes[active.i];
+      out.title.hidden = false;
+      out.title.textContent = s.title;
+      out.value.textContent = s.min ? fmtSpan(s.min, unit) : '—';
+      const bits = [s.cat];
+      if (s.live) bits.push('in corso');
+      else if (s.views && s.views > 1) bits.push(formatViews(s.views));
+      out.sub.innerHTML = `${typeof s.rating === 'number' ? statsPill(s.rating) : ''}<span>${escapeHtml(bits.join(', '))}</span>`;
+    } else if (active?.kind === 'seg') {
+      const s = ring[active.i];
+      out.title.hidden = false;
+      out.title.textContent = s.label;
+      out.value.textContent = fmtSpan(s.min, unit);
+      out.sub.textContent = ringTotal ? `${fmtInt((s.min / ringTotal) * 100)}% del tempo della libreria` : '';
+    } else {
+      out.title.hidden = true;
+      out.title.textContent = '';
+      out.value.textContent = fmtSpan(st.seenMin + st.rewatchMin, unit);
+      out.sub.textContent = 'di visione, rewatch compresi';
+    }
+  };
+
+  const setActive = (next) => {
+    if (active?.kind === next?.kind && active?.i === next?.i) return;
+    spikeEls.forEach(el => el.classList.remove('is-active'));
+    segEls.forEach(el => el.classList.remove('is-active'));
+    arcEls.forEach(el => el.classList.remove('is-active'));
+    legendEls.forEach(el => el.classList.remove('is-active'));
+    active = next;
+    svg.classList.toggle('has-active', !!next);
+    svg.classList.toggle('has-spike', next?.kind === 'spike');
+    if (next?.kind === 'spike') {
+      spikeEls[next.i]?.classList.add('is-active');
+      arcEls[spikes[next.i].group]?.classList.add('is-active');
+    } else if (next?.kind === 'seg') {
+      segEls.find(el => Number(el.dataset.seg) === next.i)?.classList.add('is-active');
+      legendEls[next.i]?.classList.add('is-active');
+    }
+    paintReadout();
+  };
+
+  const TAU = Math.PI * 2;
+  const hitTest = (e) => {
+    const p = svgPoint(svg, e, 600, 600);
+    const dx = p.x - NUCLEUS.c, dy = p.y - NUCLEUS.c;
+    const r = Math.hypot(dx, dy);
+    let a = Math.atan2(dx, -dy);
+    if (a < 0) a += TAU;
+    if (r >= NUCLEUS.ring - 16 && r <= NUCLEUS.ring + 14) {
+      const i = ring.findIndex(s => s.a0 != null && a >= s.a0 && a <= s.a1);
+      return i >= 0 ? { kind: 'seg', i } : null;
+    }
+    if (r > NUCLEUS.catR - 8 && r <= NUCLEUS.orbitMax + 24 && spikes.length) {
+      let best = -1, bestD = Infinity;
+      spikes.forEach((s, i) => {
+        const d = Math.min(Math.abs(s.a - a), TAU - Math.abs(s.a - a));
+        if (d < bestD) { bestD = d; best = i; }
+      });
+      // Nel varco fra due categorie non si accende nulla.
+      return bestD <= Math.max(st.ui.orbit.step, 0.02) ? { kind: 'spike', i: best } : null;
+    }
+    return null;
+  };
+
+  let lastPointer = 'mouse';
+  svg.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; });
+  svg.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return;
+    const hit = hitTest(e);
+    setActive(hit);
+    svg.classList.toggle('is-pointing', hit?.kind === 'spike');
+  });
+  svg.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') setActive(null); });
+  svg.addEventListener('click', (e) => {
+    const hit = hitTest(e);
+    if (!hit) { setActive(null); return; }
+    if (hit.kind === 'seg') { setActive(hit); return; }
+    // Su touch il primo tocco legge, il secondo apre: non c'e' un "passare sopra".
+    if (lastPointer === 'touch' && !(active?.kind === 'spike' && active.i === hit.i)) { setActive(hit); return; }
+    openShowDetails(spikes[hit.i].title);
+  });
+
+  wrap.addEventListener('keydown', (e) => {
+    if (!spikes.length) return;
+    const cur = active?.kind === 'spike' ? active.i : -1;
+    let next = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (cur + 1) % spikes.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = cur <= 0 ? spikes.length - 1 : cur - 1;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = spikes.length - 1;
+    else if ((e.key === 'Enter' || e.key === ' ') && cur >= 0) { e.preventDefault(); openShowDetails(spikes[cur].title); return; }
+    if (next === null) return;
+    e.preventDefault();
+    setActive({ kind: 'spike', i: next });
+  });
+  wrap.addEventListener('blur', () => setActive(null));
+
+  out.unit.addEventListener('click', (e) => {
+    e.stopPropagation();
+    state.unit = (state.unit + 1) % STATS_UNITS.length;
+    paintReadout();
+  });
+
+  legendEls.forEach((btn, i) => {
+    const on = () => setActive({ kind: 'seg', i });
+    btn.addEventListener('pointerenter', on);
+    btn.addEventListener('focus', on);
+    btn.addEventListener('pointerleave', () => setActive(null));
+    btn.addEventListener('blur', () => setActive(null));
+    btn.addEventListener('click', on);
+  });
+};
+
+const wireRadar = (root) => {
+  const ghost = root.querySelector('.stx-radar-ghost');
+  const label = root.querySelector('[data-ghost-label]');
+  if (!ghost || !label) return;
+  const idle = label.textContent;
+  const show = (li) => {
+    const axes = li.dataset.axes.split(',').map(Number);
+    ghost.setAttribute('points', radarPoints(axes));
+    ghost.classList.add('is-on');
+    label.textContent = li.dataset.axesLabel;
+    label.classList.add('is-on');
+  };
+  const hide = () => { ghost.classList.remove('is-on'); label.textContent = idle; label.classList.remove('is-on'); };
+  root.querySelectorAll('li[data-axes]').forEach(li => {
+    li.addEventListener('pointerenter', () => show(li));
+    li.addEventListener('pointerleave', hide);
+    li.addEventListener('focusin', () => show(li));
+    li.addEventListener('focusout', hide);
+  });
+};
+
+const wireScatter = (root, st) => {
+  const box = root.querySelector('.stx-scatter');
+  const pts = st.ui.scatter;
+  if (!box || !pts?.length) return;
+  const svg = box.querySelector('svg');
+  const ring = svg.querySelector('.stx-sc-focus');
+  const dotEls = [...svg.querySelectorAll('.stx-sc-dot')];
+  let active = -1, lastPointer = 'mouse';
+  const nearest = (e) => {
+    const p = svgPoint(svg, e, SCATTER.w, SCATTER.h);
+    // Raggio di presa di circa 22 pixel veri: sul telefono il grafico e' a
+    // meta' scala e un dito non e' un puntatore.
+    let best = -1, bestD = 22 * Math.max(1, SCATTER.w / (svg.getBoundingClientRect().width || SCATTER.w));
+    pts.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bestD) { bestD = d; best = i; } });
+    return best;
+  };
+  const set = (i, e) => {
+    if (i === active && i < 0) return;
+    dotEls.forEach(el => el.classList.remove('is-active'));
+    active = i;
+    svg.classList.toggle('has-active', i >= 0);
+    if (i < 0) { ring.setAttribute('cx', -20); ring.setAttribute('cy', -20); statsTip.hide(); return; }
+    const q = pts[i];
+    dotEls[i]?.classList.add('is-active');
+    ring.setAttribute('cx', round1(q.x)); ring.setAttribute('cy', round1(q.y));
+    statsTip.show(`<b>${escapeHtml(q.title)}</b><span>Tu ${statsPill(q.avg)} TMDB <span class="stx-pill stx-none">${fmtVote(q.tmdb)}</span></span><span class="${q.diff >= 0 ? 'stx-diff-up' : 'stx-diff-down'}">${q.diff > 0 ? '+' : ''}${fmtVote(q.diff)} rispetto al pubblico</span>`, e.clientX, e.clientY);
+  };
+  svg.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; });
+  svg.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch') set(nearest(e), e); });
+  svg.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') set(-1, e); });
+  svg.addEventListener('click', (e) => {
+    const i = nearest(e);
+    if (i < 0) { set(-1, e); return; }
+    if (lastPointer === 'touch' && active !== i) { set(i, e); return; }
+    statsTip.hide();
+    openShowDetails(pts[i].title);
+  });
+};
+
+const wireDiary = (root, st) => {
+  const box = root.querySelector('.stx-diary');
+  const months = st.ui.months;
+  if (!box || !months?.length) return;
+  const svg = box.querySelector('svg');
+  const scrub = svg.querySelector('.stx-dy-scrub');
+  const btns = [...box.querySelectorAll('.stx-month')];
+  const set = (i, e) => {
+    btns.forEach(b => b.classList.remove('is-hover'));
+    if (i < 0) { scrub.classList.remove('is-on'); statsTip.hide(); return; }
+    const m = months[i];
+    scrub.setAttribute('x1', round1(m.x)); scrub.setAttribute('x2', round1(m.x));
+    scrub.classList.add('is-on');
+    btns[i]?.classList.add('is-hover');
+    const names = m.finishedTitles.slice(0, 4).map(t => `<i>${escapeHtml(t)}</i>`).join('');
+    const more = m.finishedTitles.length > 4 ? `<i>e altre ${m.finishedTitles.length - 4}</i>` : '';
+    const r = svg.getBoundingClientRect();
+    statsTip.show(`<b>${escapeHtml(m.long)}</b><span>${m.finished} finite, ${m.started} iniziate</span>${names}${more}`,
+      r.left + (m.x / DIARY.w) * r.width, e ? e.clientY : r.top + r.height / 2);
+  };
+  const pick = (e) => {
+    const p = svgPoint(svg, e, DIARY.w, DIARY.h);
+    return Math.max(0, Math.min(months.length - 1, Math.floor(p.x / (DIARY.w / months.length))));
+  };
+  svg.addEventListener('pointermove', (e) => set(pick(e), e));
+  svg.addEventListener('pointerleave', () => set(-1));
+  btns.forEach((b, i) => {
+    b.addEventListener('pointerenter', (e) => set(i, e));
+    b.addEventListener('pointerleave', () => set(-1));
+  });
+};
+
+// Apertura delle serie dietro a un numero: il riquadro sotto il grafico si
+// riempie con un pulsante per serie (data-title, quindi apre la scheda).
+const toggleStatsDrill = (btn, st) => {
+  const plate = btn.closest('.stx-plate');
+  const box = plate?.querySelector('.stx-drill');
+  const entry = st.ui.drill[btn.dataset.drill];
+  if (!box || !entry) return;
+  const wasOpen = btn.getAttribute('aria-expanded') === 'true';
+  plate.querySelectorAll('[data-drill]').forEach(b => { b.setAttribute('aria-expanded', 'false'); b.classList.remove('is-open'); });
+  if (wasOpen) { box.hidden = true; box.innerHTML = ''; return; }
+  if (!box.id) box.id = `stx-drill-${Math.random().toString(36).slice(2, 8)}`;
+  btn.setAttribute('aria-controls', box.id);
+  btn.setAttribute('aria-expanded', 'true');
+  btn.classList.add('is-open');
+  box.innerHTML = `<p class="stx-drill-head"><b>${escapeHtml(entry.label)}</b><span>${fmtInt(entry.items.length)} serie</span></p>
+    <div class="stx-drill-list">${entry.items.map(it => `<button type="button" class="stx-drill-chip" data-title="${escapeHtml(it.title)}"><span>${escapeHtml(it.title)}</span>${typeof it.rating === 'number' ? statsPill(it.rating) : ''}</button>`).join('')}</div>`;
+  box.hidden = false;
 };
 
 // La modale si apre SUBITO con i dettagli gia' in cache; prefetchDetails gira
@@ -6227,10 +7161,15 @@ const renderStatisticsBody = (st) => {
 // fine delle fetch TMDB prima di mostrare qualunque cosa.
 // I due filtri non ridisegnano piu' l'intera modale (il focus da tastiera
 // finiva sul nulla): cambia solo il corpo.
+// [v22] L'ingresso (il Nucleo che si accende in senso orario, i numeri che
+// emergono) avviene una volta sola: i ridisegni dopo un filtro o dopo i dati
+// TMDB sono istantanei.
 const showStatistics = () => {
   const opts = { includeFuture: true, includeWatching: true };
+  const ui = { unit: 0 };
+  let st = null;
   const modal = document.createElement('div');
-  modal.className = 'modal-overlay';
+  modal.className = 'modal-overlay stx-overlay';
   modal.innerHTML = `<div class="modal-content stx-modal">
     <div class="modal-header"><h2><i class="fas fa-chart-simple" aria-hidden="true"></i> Statistiche</h2><button class="modal-close" aria-label="Chiudi">&times;</button></div>
     <div class="stx-toolbar">
@@ -6238,17 +7177,30 @@ const showStatistics = () => {
       <button type="button" class="stx-chip" data-opt="includeWatching" aria-pressed="true"><i class="fas fa-play" aria-hidden="true"></i> Sto guardando</button>
       <button type="button" class="stx-chip" data-opt="includeFuture" aria-pressed="true"><i class="fas fa-hourglass-half" aria-hidden="true"></i> Da vedere in futuro</button>
       <span class="stx-status" role="status"></span>
+      <nav class="stx-index" aria-label="Sezioni delle statistiche">
+        <button type="button" data-goto="ratings">Voti</button>
+        <button type="button" data-goto="vs">Tu e il pubblico</button>
+        <button type="button" data-goto="tastes">Gusti</button>
+        <button type="button" data-goto="diary">Diario</button>
+        <button type="button" data-goto="library">Libreria</button>
+      </nav>
     </div>
-    <div class="stx-body"></div>
+    <div class="stx-body is-entering"></div>
   </div>`;
   const body = modal.querySelector('.stx-body');
   const status = modal.querySelector('.stx-status');
   const paint = () => {
-    const st = computeStatistics(opts);
-    body.innerHTML = renderStatisticsBody(st);
+    st = computeStatistics(opts);
+    body.innerHTML = renderStatisticsBody(st, { unit: STATS_UNITS[ui.unit] });
     status.textContent = st.missingDetails
       ? `Dati TMDB mancanti per ${st.missingDetails} serie: i tempi sono parziali`
       : '';
+    statsTip.hide();
+    wireNucleus(body, st, ui);
+    wireRadar(body);
+    wireScatter(body, st);
+    wireDiary(body, st);
+    modal.querySelectorAll('[data-goto]').forEach(b => { b.hidden = !body.querySelector(`#stx-sec-${b.dataset.goto}`); });
   };
   modal.querySelectorAll('.stx-chip').forEach(btn => {
     btn.onclick = () => {
@@ -6257,18 +7209,917 @@ const showStatistics = () => {
       paint();
     };
   });
+  modal.querySelector('.stx-index').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-goto]');
+    const sec = b && body.querySelector(`#stx-sec-${b.dataset.goto}`);
+    if (sec) sec.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  });
   body.addEventListener('click', (e) => {
+    const d = e.target.closest('[data-drill]');
+    if (d && st) { toggleStatsDrill(d, st); return; }
     const t = e.target.closest('[data-title]');
-    if (t) openShowDetails(t.dataset.title);
+    if (t) { statsTip.hide(); openShowDetails(t.dataset.title); }
   });
   modal.querySelector('.modal-close').onclick = () => modal.remove();
   modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
   paint();
   mountModal(modal);
+  // registerModal ha gia' avvolto remove() per restituire il focus: qui si
+  // aggiunge la pulizia del suggerimento, che vive in <body>.
+  const removeModal = modal.remove;
+  modal.remove = () => { statsTip.destroy(); removeModal(); };
+  setTimeout(() => body.classList.remove('is-entering'), 2400);
   if (navigator.onLine) {
     status.textContent = 'Aggiorno i dati TMDB…';
     prefetchDetails().catch(() => {}).then(() => { if (document.body.contains(modal)) paint(); });
   }
+};
+
+// ==================== [v23] VETRINA ====================
+// Nove schede da guardare piu' che da consultare, aperte dal pulsante
+// "Vetrina" (o dal menu ⋮ su telefono): Rewind dell'anno, calendario delle
+// visioni, linea del tempo, muro di locandine per colore, costellazione degli
+// attori, DNA dei gusti, generi contro il pubblico, passaporto, indovina la
+// serie. Stesso linguaggio delle statistiche (classi stx- riusate dove
+// coincidono, vtr- per il resto) e stesse regole: niente stile inline oltre
+// alle misure, grafici SVG con attributi, suggerimento a comparsa in <body>.
+//
+// Il tempo nell'anno viene dalle date di ogni spunta (watchedAt, dalla v23) e,
+// per quello che c'era prima, da una stima: gli episodi senza data di una
+// serie si distribuiscono fra inizio e fine nel diario. Ogni scheda che usa la
+// stima lo dice.
+
+const runtimeOf = (title) => showDetailsCache.get(title)?.episode_run_time?.[0] || 42;
+const libraryEntries = () => {
+  const seen = new Set(), out = [];
+  for (const cat of data) for (const show of cat.shows) {
+    if (seen.has(show.title)) continue;
+    seen.add(show.title);
+    out.push({ show, cat, type: categoryTypeOf(cat) });
+  }
+  return out;
+};
+const dayAfter = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+
+// giorno ISO -> { exact, est, titles: Map(titolo -> episodi) }
+const viewingDays = () => {
+  const days = new Map();
+  const add = (iso, title, n, exact) => {
+    let e = days.get(iso);
+    if (!e) { e = { exact: 0, est: 0, titles: new Map() }; days.set(iso, e); }
+    if (exact) e.exact += n; else e.est += n;
+    e.titles.set(title, (e.titles.get(title) || 0) + n);
+  };
+  for (const { show } of libraryEntries()) {
+    const title = show.title;
+    const w = watchData[title];
+    if (!w) continue;
+    const keys = new Set(watchedKeysOf(title));
+    let stamped = 0;
+    for (const [k, iso] of Object.entries(w.watchedAt || {})) {
+      if (!keys.has(k) || !parseIsoDay(iso)) continue;
+      add(String(iso).slice(0, 10), title, 1, true);
+      stamped++;
+    }
+    const start = parseIsoDay(w.startedAt);
+    const finish = parseIsoDay(w.finishedAt);
+    const end = finish || (w.lastMarkedAt ? parseIsoDay(localIsoDate(new Date(w.lastMarkedAt))) : null);
+    if (!start || !end || end < start) continue;
+    const total = finish ? Math.max(keys.size, showDetailsCache.get(title)?.number_of_episodes || 0) : keys.size;
+    const undated = Math.max(0, total - stamped);
+    const span = Math.round((end - start) / DAY_MS) + 1;
+    // Oltre due anni fra inizio e fine la stima non direbbe nulla.
+    if (!undated || span > 730) continue;
+    for (let i = 0; i < span; i++) add(localIsoDate(dayAfter(start, i)), title, undated / span, false);
+  }
+  return days;
+};
+
+const vetrinaYears = (days) => {
+  const now = new Date().getFullYear();
+  const ys = new Set([now]);
+  for (const iso of days.keys()) ys.add(+iso.slice(0, 4));
+  for (const w of Object.values(watchData)) for (const k of ['startedAt', 'finishedAt']) if (w?.[k]) ys.add(+String(w[k]).slice(0, 4));
+  return [...ys].filter(y => y > 1990 && y <= now).sort((a, b) => b - a);
+};
+
+const MONTHS_IT = Array.from({ length: 12 }, (_, i) => new Date(2026, i, 1).toLocaleString('it-IT', { month: 'long' }));
+const MONTHS_SHORT_IT = MONTHS_IT.map(m => m.slice(0, 3));
+const fmtEpisodes = (n) => (n >= 10 || Number.isInteger(n) ? fmtInt(n) : fmtDec(n, 1));
+
+const yearChips = (years, current) => years.length > 1 ? `<div class="vtr-years" role="group" aria-label="Anno">${years.map(y =>
+  `<button type="button" class="stx-chip" data-year="${y}" aria-pressed="${y === current}">${y}</button>`).join('')}</div>` : '';
+
+const estimateNote = (exact, total) => (total - exact > 0.5
+  ? `<p class="stx-note">${exact ? `${fmtInt(exact)} episodi hanno la data della spunta; gli altri ${fmtEpisodes(total - exact)}` : `Tutti gli ${fmtEpisodes(total)} episodi`} sono stimati dal diario (inizio e fine di ogni serie). Dalla v23 ogni spunta ha la sua data, e la stima si assottiglia da sola.</p>`
+  : '');
+
+// ---------- 1. Rewind ----------
+const rewindOf = (year, days) => {
+  const y = String(year);
+  const perTitle = new Map(), perMonth = Array(12).fill(0);
+  let episodes = 0, exact = 0, minutes = 0;
+  for (const [iso, d] of days) {
+    if (!iso.startsWith(y)) continue;
+    const n = d.exact + d.est;
+    episodes += n; exact += d.exact;
+    perMonth[+iso.slice(5, 7) - 1] += n;
+    for (const [t, c] of d.titles) { perTitle.set(t, (perTitle.get(t) || 0) + c); minutes += c * runtimeOf(t); }
+  }
+  const lib = libraryEntries().map(x => x.show.title);
+  const inYear = (iso) => !!iso && String(iso).startsWith(y);
+  const finished = lib.filter(t => inYear(watchData[t]?.finishedAt));
+  const started = lib.filter(t => inYear(watchData[t]?.startedAt));
+  const votes = lib.filter(t => inYear(ratingOf(t)?.savedAt)).length;
+  const candidates = [...new Set([...finished, ...perTitle.keys()])]
+    .map(t => ({ t, r: ratingOf(t)?.average })).filter(x => typeof x.r === 'number')
+    .sort((a, b) => b.r - a.r || (perTitle.get(b.t) || 0) - (perTitle.get(a.t) || 0));
+  const weigh = (keysOf) => {
+    const m = new Map();
+    for (const [t, c] of perTitle) for (const k of keysOf(t)) m.set(k, (m.get(k) || 0) + c);
+    return [...m].sort((a, b) => b[1] - a[1]);
+  };
+  const genres = weigh(t => showDetailsCache.get(t)?.genre_names || []);
+  const nets = weigh(t => String(showDetailsCache.get(t)?.networks || '').split(', ').filter(n => n && n !== 'N/A'));
+  const binge = finished.map(t => {
+    const s = computeWatchSummary(watchData[t]);
+    const eps = showDetailsCache.get(t)?.number_of_episodes || 0;
+    return s?.type === 'done' && eps ? { t, perDay: eps / Math.max(1, s.days), eps } : null;
+  }).filter(Boolean).sort((a, b) => b.perDay - a.perDay)[0] || null;
+  const busiest = perMonth.some(v => v > 0.5) ? perMonth.indexOf(Math.max(...perMonth)) : -1;
+  const top = [...perTitle].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([t, c]) => ({ t, eps: c, min: c * runtimeOf(t) }));
+  return { year, episodes, exact, minutes, perMonth, finished, started, votes, best: candidates[0] || null,
+    genre: genres[0]?.[0] || null, net: nets[0]?.[0] || null, binge, busiest, top, shows: perTitle.size };
+};
+
+const renderRewind = (panel, ctx) => {
+  const rw = rewindOf(ctx.year, ctx.days());
+  const hours = rw.minutes / 60;
+  if (!rw.episodes && !rw.finished.length && !rw.started.length) {
+    panel.innerHTML = `${yearChips(ctx.years(), ctx.year)}<div class="vtr-empty"><p>Nel ${rw.year} il diario è vuoto.</p><p>Il Rewind si riempie con le serie che sposti dentro e fuori da "Sto guardando" e con gli episodi che spunti.</p></div>`;
+    return;
+  }
+  const highlight = (label, body) => `<div class="vtr-hl"><span class="vtr-hl-label">${label}</span>${body}</div>`;
+  const titleBtn = (t) => `<button type="button" class="vtr-hl-title" data-title="${escapeHtml(t)}">${escapeHtml(t)}</button>`;
+  const maxMonth = Math.max(1, ...rw.perMonth);
+  const maxTop = Math.max(1, ...rw.top.map(x => x.min));
+  panel.innerHTML = `${yearChips(ctx.years(), ctx.year)}
+    <div class="vtr-rw-cover">
+      <span class="vtr-rw-year" aria-hidden="true">${rw.year}</span>
+      <h3 class="vtr-rw-lead">Nel ${rw.year} hai passato <b>${fmtInt(hours)} ore</b> con <b>${fmtInt(rw.shows)} serie</b>: <b>${fmtInt(rw.episodes)} episodi</b>${rw.finished.length ? `, <b>${fmtInt(rw.finished.length)}</b> ${rw.finished.length === 1 ? 'finita' : 'finite'}` : ''}.</h3>
+    </div>
+    <div class="vtr-hls">
+      ${rw.best ? highlight('La migliore', `${titleBtn(rw.best.t)}${statsPill(rw.best.r)}`) : ''}
+      ${rw.genre ? highlight("Il genere dell'anno", `<b>${escapeHtml(rw.genre)}</b>`) : ''}
+      ${rw.net ? highlight("La piattaforma dell'anno", `<b>${escapeHtml(rw.net)}</b>`) : ''}
+      ${rw.binge ? highlight('Il binge più rapido', `${titleBtn(rw.binge.t)}<span>${fmtDec(rw.binge.perDay, 1)} episodi al giorno</span>`) : ''}
+      ${rw.busiest >= 0 ? highlight('Il mese più intenso', `<b>${MONTHS_IT[rw.busiest]}</b><span>${fmtEpisodes(rw.perMonth[rw.busiest])} episodi</span>`) : ''}
+      ${highlight('Iniziate e finite', `<b>${fmtInt(rw.started.length)} e ${fmtInt(rw.finished.length)}</b>${rw.votes ? `<span>${fmtInt(rw.votes)} voti dati</span>` : ''}`)}
+    </div>
+    <div class="stx-grid">
+      <div class="stx-plate"><h4 class="stx-plate-title">Mese per mese<span class="stx-plate-sub">episodi</span></h4>
+        <div class="stx-pillars vtr-rw-months" role="img" aria-label="${escapeHtml(`Episodi per mese nel ${rw.year}: ${rw.perMonth.map((v, i) => `${MONTHS_IT[i]} ${fmtEpisodes(v)}`).join(', ')}`)}">${rw.perMonth.map((v, i) => `
+          <div class="stx-pillar"><span class="stx-pillar-value">${v >= 0.5 ? fmtInt(v) : ''}</span><span class="stx-pillar-track"><span class="stx-pillar-fill" style="height:${(v / maxMonth) * 100}%"></span></span><span class="stx-pillar-label">${MONTHS_SHORT_IT[i]}</span></div>`).join('')}
+        </div>
+      </div>
+      <div class="stx-plate"><h4 class="stx-plate-title">Le tue serie dell'anno<span class="stx-plate-sub">ore</span></h4>
+        ${rw.top.length ? `<ol class="stx-list">${rw.top.map((x, i) => `<li class="stx-list-item"><span class="stx-rank">${i + 1}</span>
+          <button type="button" class="stx-list-main" data-title="${escapeHtml(x.t)}"><span class="stx-list-title">${escapeHtml(x.t)}</span>
+          <span class="stx-mini-track vtr-rw-bar"><span class="stx-mini-fill" style="width:${(x.min / maxTop) * 100}%"></span></span></button>
+          <span class="stx-count">${fmtInt(x.min / 60)} h</span></li>`).join('')}</ol>` : STATS_EMPTY}
+      </div>
+    </div>
+    ${estimateNote(rw.exact, rw.episodes)}
+    <div class="vtr-actions"><button type="button" class="btn btn-primary" data-rw-share><i class="fas fa-share-nodes btn-icon" aria-hidden="true"></i> Condividi il tuo ${rw.year}</button></div>`;
+  panel.querySelector('[data-rw-share]').onclick = () => shareRewind(rw);
+};
+
+// Immagine verticale 1080x1350 (formato delle storie e dei post): disegnata a
+// mano su canvas come la card singola, nessuna immagine esterna.
+const drawRewindImage = async (rw) => {
+  try { await Promise.all(['200 100px Unbounded', '600 40px Sora', '400 40px Sora'].map(f => document.fonts?.load?.(f))); } catch (e) { /* si ripiega sul font di sistema */ }
+  const W = 1080, H = 1350;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const c = {
+    bg: cssVar('--stx-void', '#000000'), text: cssVar('--text', '#ededed'), muted: cssVar('--text-muted', '#8a8a8a'),
+    accent: cssVar('--accent', '#e0323c'), accentLight: cssVar('--accent-light', '#f0555f'), gold: cssVar('--gold', '#d4af37'),
+    line: cssVar('--surface-strong', 'rgba(255,255,255,0.07)'), rgb: cssVar('--accent-rgb', '224, 50, 60'),
+  };
+  const disp = "Unbounded, 'Segoe UI', sans-serif", body = "Sora, 'Segoe UI', sans-serif";
+  ctx.fillStyle = c.bg; ctx.fillRect(0, 0, W, H);
+  const glow = ctx.createRadialGradient(260, 260, 10, 260, 260, 760);
+  glow.addColorStop(0, `rgba(${c.rgb}, 0.32)`); glow.addColorStop(1, `rgba(${c.rgb}, 0)`);
+  ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+  const P = 84;
+  ctx.fillStyle = c.muted; ctx.font = `400 40px ${body}`;
+  ctx.fillText('Il mio anno in serie', P, 150);
+  ctx.save(); ctx.shadowColor = `rgba(${c.rgb}, 0.8)`; ctx.shadowBlur = 40;
+  ctx.fillStyle = c.text; ctx.font = `200 250px ${disp}`;
+  ctx.fillText(String(rw.year), P - 10, 390); ctx.restore();
+  ctx.fillStyle = c.accentLight; ctx.font = `300 112px ${disp}`;
+  ctx.fillText(`${fmtInt(rw.minutes / 60)} ore`, P, 560);
+  ctx.fillStyle = c.muted; ctx.font = `400 34px ${body}`;
+  ctx.fillText(`davanti allo schermo, ${fmtInt(rw.episodes)} episodi`, P, 615);
+  const facts = [
+    [fmtInt(rw.shows), 'serie guardate'], [fmtInt(rw.finished.length), rw.finished.length === 1 ? 'finita' : 'finite'],
+    [rw.best ? fmtVote(rw.best.r) : '—', 'la migliore'], [rw.busiest >= 0 ? MONTHS_SHORT_IT[rw.busiest] : '—', 'il mese top'],
+  ];
+  facts.forEach(([v, l], i) => {
+    const x = P + i * 232;
+    ctx.fillStyle = c.text; ctx.font = `300 64px ${disp}`; ctx.fillText(v, x, 760);
+    ctx.fillStyle = c.muted; ctx.font = `400 28px ${body}`; ctx.fillText(l, x, 805);
+  });
+  let y = 900;
+  const row = (label, value) => {
+    ctx.fillStyle = c.muted; ctx.font = `400 30px ${body}`; ctx.fillText(label, P, y);
+    ctx.fillStyle = c.text; ctx.font = `600 38px ${body}`;
+    wrapCanvasText(ctx, value, P + 330, y, W - P * 2 - 330, 44, 1);
+    y += 66;
+  };
+  if (rw.best) row('La migliore', rw.best.t);
+  if (rw.genre) row('Il genere', rw.genre);
+  if (rw.net) row('La piattaforma', rw.net);
+  if (rw.top[0]) row('La più vista', rw.top[0].t);
+  ctx.fillStyle = c.line; ctx.fillRect(P, H - 150, W - P * 2, 2);
+  ctx.fillStyle = c.accent; ctx.font = `600 34px ${disp}`;
+  ctx.fillText('TVTRACKER', P, H - 84);
+  return canvas;
+};
+
+// Condivisione di un canvas: foglio di condivisione del telefono se c'e',
+// altrimenti download. Era dentro shareShowCard; ora la usano in due.
+const shareCanvasImage = (canvas, baseName, title) => new Promise((resolve) => {
+  canvas.toBlob(async (blob) => {
+    if (!blob) { showError('Non sono riuscito a generare l\'immagine.'); resolve(false); return; }
+    const safeName = baseName.replace(/[^a-z0-9]+/gi, '_').toLowerCase();
+    const file = new File([blob], `${safeName}.png`, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title }); resolve(true); return; }
+      catch (e) { /* annullato o fallito: si prosegue col download */ }
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `${safeName}.png`;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1000);
+    resolve(true);
+  }, 'image/png');
+});
+
+const shareRewind = async (rw) => {
+  try {
+    const canvas = await drawRewindImage(rw);
+    await shareCanvasImage(canvas, `tvtracker_rewind_${rw.year}`, `Il mio ${rw.year} in serie`);
+  } catch (e) {
+    console.error('Errore immagine Rewind:', e);
+    showError('Non sono riuscito a generare l\'immagine del Rewind.');
+  }
+};
+
+// ---------- 2. Calendario ----------
+const HM = { cell: 15, left: 30, top: 22 };
+const renderHeatmap = (panel, ctx) => {
+  const year = ctx.year, days = ctx.days();
+  const first = new Date(year, 0, 1);
+  const offset = (first.getDay() + 6) % 7; // settimane da lunedi'
+  const total = Math.round((new Date(year + 1, 0, 1) - first) / DAY_MS);
+  const today = startOfToday();
+  const cells = [];
+  let max = 0;
+  for (let i = 0; i < total; i++) {
+    const d = dayAfter(first, i), iso = localIsoDate(d);
+    const e = days.get(iso);
+    const v = e ? e.exact + e.est : 0;
+    if (v > max) max = v;
+    cells.push({ i, d, iso, e, v, col: Math.floor((i + offset) / 7), row: (i + offset) % 7, future: d > today });
+  }
+  max = Math.max(1, max);
+  const W = HM.left + 54 * HM.cell, H = HM.top + 7 * HM.cell + 6;
+  const dots = cells.map(c => {
+    const cx = HM.left + c.col * HM.cell + HM.cell / 2, cy = HM.top + c.row * HM.cell + HM.cell / 2;
+    const r = c.v > 0 ? 1.8 + Math.sqrt(c.v / max) * 4.7 : 1.3;
+    const cls = c.future ? 'vtr-hm-future' : !c.v ? 'vtr-hm-zero' : c.e.exact > 0 ? 'vtr-hm-on' : 'vtr-hm-est';
+    return `<circle class="vtr-hm ${cls}" cx="${round1(cx)}" cy="${round1(cy)}" r="${round1(r)}"/>`;
+  }).join('');
+  const months = MONTHS_SHORT_IT.map((m, k) => {
+    const c = cells.find(x => x.d.getMonth() === k && x.d.getDate() === 1);
+    return `<text class="vtr-axis" x="${round1(HM.left + c.col * HM.cell + 2)}" y="12">${m}</text>`;
+  }).join('');
+  const wd = [['lun', 0], ['mer', 2], ['ven', 4]].map(([l, r]) => `<text class="vtr-axis" x="0" y="${HM.top + r * HM.cell + 11}">${l}</text>`).join('');
+  // Giorni attivi: almeno una spunta, o almeno un episodio intero di stima.
+  const active = cells.filter(c => c.e && (c.e.exact > 0 || c.e.est >= 1));
+  const record = [...cells].sort((a, b) => b.v - a.v)[0];
+  let streak = 0, run = 0, streakEnd = null;
+  for (const c of cells) {
+    if (c.e && (c.e.exact > 0 || c.e.est >= 1)) { run++; if (run > streak) { streak = run; streakEnd = c.d; } } else run = 0;
+  }
+  const exact = cells.reduce((a, c) => a + (c.e?.exact || 0), 0);
+  const all = cells.reduce((a, c) => a + c.v, 0);
+  ctx.ui.heatmap = { cells, W, H };
+  panel.innerHTML = `${yearChips(ctx.years(), year)}
+    <div class="stx-facts vtr-facts">
+      <div class="stx-fact"><b>${fmtInt(active.length)}</b><span>giorni con almeno un episodio</span></div>
+      ${record?.v ? `<div class="stx-fact"><b>${fmtEpisodes(record.v)}</b><span>episodi il ${escapeHtml(record.d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long' }))}, il giorno record</span></div>` : ''}
+      ${streak > 1 ? `<div class="stx-fact"><b>${fmtInt(streak)}</b><span>giorni di fila, fino al ${escapeHtml(streakEnd.toLocaleDateString('it-IT', { day: 'numeric', month: 'long' }))}</span></div>` : ''}
+    </div>
+    <div class="stx-plate"><div class="vtr-hm-scroll">
+      <svg class="vtr-hm-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(`Calendario delle visioni del ${year}: ${fmtInt(active.length)} giorni attivi su ${total}`)}">${months}${wd}<g class="vtr-hm-dots">${dots}</g><circle class="vtr-hm-focus" cx="-20" cy="-20" r="8"/></svg>
+    </div>
+    <p class="stx-radar-key"><span class="vtr-key-dot is-on" aria-hidden="true"></span><span>Episodi con la data della spunta</span><span class="vtr-key-dot is-est" aria-hidden="true"></span><span>Stima dal diario</span></p></div>
+    ${estimateNote(exact, all)}`;
+  // Sul telefono il calendario scorre di lato: per l'anno in corso si parte
+  // dalle settimane piu' recenti.
+  const scroller = panel.querySelector('.vtr-hm-scroll');
+  if (year === today.getFullYear() && scroller) scroller.scrollLeft = scroller.scrollWidth;
+  const svg = panel.querySelector('.vtr-hm-svg');
+  const focus = svg.querySelector('.vtr-hm-focus');
+  const pick = (e) => {
+    const p = svgPoint(svg, e, W, H);
+    const col = Math.floor((p.x - HM.left) / HM.cell), row = Math.floor((p.y - HM.top) / HM.cell);
+    return cells.find(c => c.col === col && c.row === row) || null;
+  };
+  svg.addEventListener('pointermove', (e) => {
+    const c = pick(e);
+    if (!c || c.future) { statsTip.hide(); focus.setAttribute('cx', -20); return; }
+    focus.setAttribute('cx', round1(HM.left + c.col * HM.cell + HM.cell / 2));
+    focus.setAttribute('cy', round1(HM.top + c.row * HM.cell + HM.cell / 2));
+    const titles = c.e ? [...c.e.titles].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t]) => `<i>${escapeHtml(t)}</i>`).join('') : '';
+    const what = !c.e ? 'nessun episodio' : `${c.e.exact ? `${fmtInt(c.e.exact)} con la data` : ''}${c.e.exact && c.e.est ? ', ' : ''}${c.e.est ? `circa ${fmtEpisodes(c.e.est)} stimati` : ''}`;
+    statsTip.show(`<b>${escapeHtml(c.d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }))}</b><span>${what}</span>${titles}`, e.clientX, e.clientY);
+  });
+  svg.addEventListener('pointerleave', () => { statsTip.hide(); focus.setAttribute('cx', -20); });
+};
+
+// ---------- 3. Linea del tempo ----------
+const TL = { left: 8, right: 8, top: 26, row: 9 };
+const renderTimeline = (panel, ctx) => {
+  const now = new Date().getFullYear();
+  const rows = libraryEntries().map(({ show, type }) => {
+    const d = showDetailsCache.get(show.title);
+    const from = parseInt(String(d?.first_air_date || '').slice(0, 4), 10);
+    if (!(from > 1900) || type === 'todo' || type === 'future') return null;
+    const lastAir = parseInt(String(d?.last_episode_to_air?.air_date || '').slice(0, 4), 10);
+    const ended = d?.status === 'Ended' || d?.status === 'Canceled';
+    const to = ended ? (lastAir > 1900 ? lastAir : from) : now;
+    return { title: show.title, from, to: Math.max(from, to), live: !ended, rating: ratingOf(show.title)?.average, seasons: d?.number_of_seasons || show.seasons_count || 0 };
+  }).filter(Boolean).sort((a, b) => a.from - b.from || a.to - b.to || a.title.localeCompare(b.title));
+  if (!rows.length) { panel.innerHTML = `<div class="vtr-empty"><p>Servono i dati TMDB delle serie viste: riapri la Vetrina quando sono arrivati.</p></div>`; return; }
+  const y0 = Math.min(...rows.map(r => r.from)), y1 = now + 1;
+  const W = 900, H = TL.top + rows.length * TL.row + 10;
+  const sx = (y) => TL.left + ((y - y0) / (y1 - y0)) * (W - TL.left - TL.right);
+  const step = (y1 - y0) > 40 ? 10 : 5;
+  const ticks = [];
+  for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) {
+    ticks.push(`<line class="vtr-tl-grid" x1="${round1(sx(y))}" y1="${TL.top - 6}" x2="${round1(sx(y))}" y2="${H}"/><text class="vtr-axis" x="${round1(sx(y))}" y="14" text-anchor="middle">${y}</text>`);
+  }
+  const bars = rows.map((r, i) => {
+    const y = TL.top + i * TL.row;
+    const x1 = sx(r.from), x2 = Math.max(x1 + 3, sx(r.to + 1));
+    return `<rect class="vtr-tl-bar ${statsTier(r.rating)}${r.live ? ' is-live' : ''}" x="${round1(x1)}" y="${y}" width="${round1(x2 - x1)}" height="${TL.row - 3}" rx="2"/>${r.live ? `<circle class="vtr-tl-live" cx="${round1(x2 + 4)}" cy="${y + (TL.row - 3) / 2}" r="2.4"/>` : ''}`;
+  }).join('');
+  const longest = [...rows].sort((a, b) => (b.to - b.from) - (a.to - a.from))[0];
+  ctx.ui.timeline = { rows, W, H };
+  panel.innerHTML = `<div class="stx-facts vtr-facts">
+      <div class="stx-fact"><b>${y0}</b><span>l'anno della più vecchia, <button type="button" class="stx-note-link" data-title="${escapeHtml(rows[0].title)}">${escapeHtml(rows[0].title)}</button></span></div>
+      <div class="stx-fact"><b>${fmtInt(longest.to - longest.from + 1)} anni</b><span>in onda: la più lunga, <button type="button" class="stx-note-link" data-title="${escapeHtml(longest.title)}">${escapeHtml(longest.title)}</button></span></div>
+      <div class="stx-fact"><b>${fmtInt(rows.filter(r => r.live).length)}</b><span>ancora in onda</span></div>
+    </div>
+    <div class="stx-plate"><h4 class="stx-plate-title">Le tue serie nella storia della TV<span class="stx-plate-sub">dal primo all'ultimo anno in onda</span></h4>
+      <svg class="vtr-tl-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(`Linea del tempo di ${rows.length} serie, dal ${y0} a oggi`)}">${ticks.join('')}<g class="vtr-tl-bars">${bars}</g><rect class="vtr-tl-hover" x="0" y="-20" width="${W}" height="${TL.row}"/></svg>
+      <p class="stx-axis-note">Ogni riga è una serie: colore del tuo voto, puntino se è ancora in onda. Clic per aprirla.</p>
+    </div>`;
+  const svg = panel.querySelector('.vtr-tl-svg');
+  const hover = svg.querySelector('.vtr-tl-hover');
+  const pick = (e) => rows[Math.floor((svgPoint(svg, e, W, H).y - TL.top) / TL.row)] || null;
+  svg.addEventListener('pointermove', (e) => {
+    const r = pick(e);
+    if (!r) { statsTip.hide(); hover.setAttribute('y', -20); return; }
+    hover.setAttribute('y', TL.top + rows.indexOf(r) * TL.row - 1);
+    statsTip.show(`<b>${escapeHtml(r.title)}</b><span>${r.from}${r.to > r.from ? `–${r.live ? 'oggi' : r.to}` : ''}${r.seasons ? `, ${r.seasons} ${r.seasons === 1 ? 'stagione' : 'stagioni'}` : ''}</span>${typeof r.rating === 'number' ? `<span>Il tuo voto ${statsPill(r.rating)}</span>` : ''}`, e.clientX, e.clientY);
+  });
+  svg.addEventListener('pointerleave', () => { statsTip.hide(); hover.setAttribute('y', -20); });
+  svg.addEventListener('click', (e) => { const r = pick(e); if (r) { statsTip.hide(); openShowDetails(r.title); } });
+};
+
+// ---------- 4. Muro dei colori ----------
+// Il colore viene dalla stessa estrazione dell'alone delle card (cache in
+// localStorage, coda con al massimo due decodifiche). Se il CDN non lascia
+// leggere le immagini, il muro si ordina per voto e lo dice.
+const posterColorOf = (url) => new Promise((resolve) => {
+  if (posterColors[url]) { resolve(posterColors[url]); return; }
+  if (posterColorOff) { resolve(null); return; }
+  paletteQueue.push({ url, done: (rgb) => {
+    if (!rgb) { if (++posterColorFails >= 3) { posterColorOff = true; paletteQueue.length = 0; } resolve(null); return; }
+    posterColorFails = 0;
+    posterColors[url] = rgb.join(', ');
+    schedulePosterColorSave();
+    resolve(posterColors[url]);
+  } });
+  pumpPaletteQueue();
+});
+const hueOf = (rgbStr) => {
+  const [r, g, b] = String(rgbStr).split(',').map(Number);
+  const [h, s] = rgbToHsl(r, g, b);
+  return s < 0.18 ? 2 + h : h; // i quasi grigi in fondo
+};
+const smallPoster = (url) => String(url).replace('/w342/', '/w154/');
+
+const renderWall = (panel, ctx) => {
+  const items = libraryEntries().filter(x => x.type !== 'todo' && x.type !== 'future').map(({ show }) => ({ title: show.title, poster: show.poster || null }));
+  const paint = () => {
+    const colored = items.filter(x => x.poster && posterColors[x.poster]);
+    const byHue = posterColorOff || !colored.length;
+    const sorted = [...items].sort((a, b) => {
+      if (byHue) return (ratingOf(b.title)?.average ?? -1) - (ratingOf(a.title)?.average ?? -1);
+      const ha = a.poster && posterColors[a.poster] ? hueOf(posterColors[a.poster]) : 9;
+      const hb = b.poster && posterColors[b.poster] ? hueOf(posterColors[b.poster]) : 9;
+      return ha - hb;
+    });
+    const pending = items.filter(x => x.poster && !posterColors[x.poster]).length;
+    panel.innerHTML = `<p class="vtr-lead">${byHue
+      ? (posterColorOff ? 'Non riesco a leggere i colori delle locandine (il CDN di TMDB non lo permette, o sei offline): qui sono in ordine di voto.' : 'Le locandine in ordine di voto, mentre leggo i colori.')
+      : `${fmtInt(items.length)} locandine in ordine di colore${pending && !posterColorOff ? `: ne leggo ancora ${fmtInt(pending)}` : ''}.`}</p>
+      <div class="vtr-wall">${sorted.map(x => `<button type="button" class="vtr-wall-item" data-title="${escapeHtml(x.title)}" title="${escapeHtml(x.title)}"${x.poster && posterColors[x.poster] ? ` style="--tile-rgb:${escapeHtml(posterColors[x.poster])}"` : ''}>
+        ${posterFallbackHtml(x.title)}${x.poster ? `<img class="poster" src="${escapeHtml(smallPoster(x.poster))}" alt="${escapeHtml(x.title)}" loading="lazy">` : ''}
+      </button>`).join('')}</div>`;
+  };
+  paint();
+  let alive = true;
+  const missing = items.filter(x => x.poster && !posterColors[x.poster]);
+  if (missing.length && !posterColorOff) {
+    let done = 0, timer = null;
+    missing.forEach(x => posterColorOf(x.poster).then(() => {
+      done++;
+      // Si ridisegna a gruppi, non a ogni locandina.
+      if (alive && (done === missing.length || !timer)) timer = setTimeout(() => { timer = null; if (alive && ctx.isCurrent('wall')) paint(); }, 600);
+    }));
+  }
+  return () => { alive = false; };
+};
+
+// ---------- 5. Costellazione ----------
+const castGraph = () => {
+  const actors = new Map();
+  const shows = libraryEntries().filter(x => x.type !== 'todo' && x.type !== 'future');
+  for (const { show } of shows) {
+    for (const p of showDetailsCache.get(show.title)?.cast || []) {
+      if (!p?.name) continue;
+      const a = actors.get(p.name) || { name: p.name, titles: new Set() };
+      a.titles.add(show.title);
+      actors.set(p.name, a);
+    }
+  }
+  const shared = [...actors.values()].filter(a => a.titles.size >= 2).sort((a, b) => b.titles.size - a.titles.size || a.name.localeCompare(b.name)).slice(0, 40);
+  const seriesSet = new Set(shared.flatMap(a => [...a.titles]));
+  const nodes = [
+    ...[...seriesSet].map(t => ({ id: `s:${t}`, kind: 'series', label: t, rating: ratingOf(t)?.average })),
+    ...shared.map(a => ({ id: `a:${a.name}`, kind: 'actor', label: a.name, count: a.titles.size })),
+  ];
+  const index = new Map(nodes.map((n, i) => [n.id, i]));
+  const links = shared.flatMap(a => [...a.titles].map(t => [index.get(`a:${a.name}`), index.get(`s:${t}`)]));
+  return { nodes, links, actors: shared };
+};
+
+// Disposizione a molle, deterministica (partenza su una spirale), calcolata
+// una volta all'apertura: con qualche decina di nodi bastano pochi millisecondi.
+const layoutGraph = (nodes, links, W, H) => {
+  const n = nodes.length;
+  nodes.forEach((d, i) => {
+    const a = i * 2.399963, r = 30 + 9 * Math.sqrt(i);
+    d.x = W / 2 + r * Math.cos(a); d.y = H / 2 + r * Math.sin(a);
+  });
+  const k = Math.sqrt((W * H) / Math.max(1, n)) * 0.42;
+  for (let it = 0; it < 260; it++) {
+    const t = 1 - it / 260;
+    const fx = new Float64Array(n), fy = new Float64Array(n);
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      let dx = nodes[i].x - nodes[j].x, dy = nodes[i].y - nodes[j].y;
+      const d2 = Math.max(16, dx * dx + dy * dy), f = (k * k) / d2;
+      fx[i] += dx * f; fy[i] += dy * f; fx[j] -= dx * f; fy[j] -= dy * f;
+    }
+    for (const [a, b] of links) {
+      const dx = nodes[a].x - nodes[b].x, dy = nodes[a].y - nodes[b].y;
+      const d = Math.max(1, Math.hypot(dx, dy)), f = (d * d) / k / d * 0.6;
+      fx[a] -= dx * f; fy[a] -= dy * f; fx[b] += dx * f; fy[b] += dy * f;
+    }
+    for (let i = 0; i < n; i++) {
+      fx[i] += (W / 2 - nodes[i].x) * 0.03; fy[i] += (H / 2 - nodes[i].y) * 0.04;
+      const m = Math.hypot(fx[i], fy[i]) || 1, lim = 12 * t + 0.5;
+      nodes[i].x += (fx[i] / m) * Math.min(m, lim);
+      nodes[i].y += (fy[i] / m) * Math.min(m, lim);
+    }
+  }
+  // Niente bordi durante la simulazione (i nodi si schiaccerebbero in fila
+  // contro il margine): a fine giro la nuvola si adatta al riquadro.
+  const xs = nodes.map(d => d.x), ys = nodes.map(d => d.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const M = 36, sc = Math.min((W - 2 * M) / Math.max(1, x1 - x0), (H - 2 * M) / Math.max(1, y1 - y0));
+  const ox = (W - (x1 - x0) * sc) / 2, oy = (H - (y1 - y0) * sc) / 2;
+  nodes.forEach(d => { d.x = ox + (d.x - x0) * sc; d.y = oy + (d.y - y0) * sc; });
+};
+
+const renderConstellation = (panel, ctx) => {
+  const g = castGraph();
+  if (!g.actors.length) {
+    panel.innerHTML = `<div class="vtr-empty"><p>Nessun attore compare in due delle tue serie, fra i primi sei del cast.</p><p>Il cast arriva con i dati TMDB: più serie in libreria, più stelle in cielo.</p></div>`;
+    return;
+  }
+  const W = 820, H = 560;
+  layoutGraph(g.nodes, g.links, W, H);
+  const lines = g.links.map(([a, b], i) => `<line class="vtr-cg-link" data-l="${i}" x1="${round1(g.nodes[a].x)}" y1="${round1(g.nodes[a].y)}" x2="${round1(g.nodes[b].x)}" y2="${round1(g.nodes[b].y)}"/>`).join('');
+  const nodes = g.nodes.map((d, i) => d.kind === 'series'
+    ? `<circle class="vtr-cg-series ${statsTier(d.rating)}" data-n="${i}" cx="${round1(d.x)}" cy="${round1(d.y)}" r="${round1(typeof d.rating === 'number' ? 4 + d.rating * 0.5 : 5)}"/>`
+    : `<circle class="vtr-cg-actor" data-n="${i}" cx="${round1(d.x)}" cy="${round1(d.y)}" r="${round1(2.5 + d.count)}"/>`).join('');
+  // Etichette solo per gli attori piu' ricorrenti: tutte insieme sarebbero rumore.
+  const named = new Set(g.actors.slice(0, 8).map(a => a.name));
+  const labels = g.nodes.map((d) => (d.kind === 'actor' && named.has(d.label))
+    ? `<text class="vtr-cg-label" x="${round1(d.x)}" y="${round1(d.y - 8 - d.count)}" text-anchor="middle">${escapeHtml(d.label)}</text>` : '').join('');
+  panel.innerHTML = `<p class="vtr-lead">${fmtInt(g.actors.length)} volti che ritornano in ${fmtInt(g.nodes.length - g.actors.length)} delle tue serie. In oro gli attori, colorate col tuo voto le serie.</p>
+    <div class="vtr-cg">
+      <div class="stx-plate vtr-cg-stage"><svg class="vtr-cg-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(`Costellazione: ${g.actors.slice(0, 10).map(a => `${a.name} in ${a.titles.size} serie`).join(', ')}`)}">
+        <defs><filter id="vtrCgBloom" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter></defs>
+        <g class="vtr-cg-links">${lines}</g><g class="vtr-cg-glow" filter="url(#vtrCgBloom)">${nodes.replace(/ data-n="\d+"/g, '')}</g><g class="vtr-cg-nodes">${nodes}</g><g class="vtr-cg-labels" aria-hidden="true">${labels}</g>
+      </svg></div>
+      <div class="stx-plate vtr-cg-side"><h4 class="stx-plate-title">Volti ricorrenti</h4>
+        <ul class="vtr-cg-list">${g.actors.slice(0, 18).map(a => `<li><button type="button" class="vtr-cg-actor-btn" data-actor="${escapeHtml(a.name)}"><b>${escapeHtml(a.name)}</b><span>${fmtInt(a.titles.size)} serie</span></button></li>`).join('')}</ul>
+      </div>
+    </div>`;
+  const svg = panel.querySelector('.vtr-cg-svg');
+  const nodeEls = [...svg.querySelectorAll('.vtr-cg-nodes [data-n]')];
+  const linkEls = [...svg.querySelectorAll('.vtr-cg-link')];
+  const focusNode = (i, e) => {
+    svg.classList.toggle('has-focus', i >= 0);
+    nodeEls.forEach(el => el.classList.remove('is-near', 'is-focus'));
+    linkEls.forEach(el => el.classList.remove('is-near'));
+    if (i < 0) { statsTip.hide(); return; }
+    const near = new Set([i]);
+    g.links.forEach(([a, b], li) => { if (a === i || b === i) { near.add(a); near.add(b); linkEls[li].classList.add('is-near'); } });
+    near.forEach(n => nodeEls[n]?.classList.add('is-near'));
+    nodeEls[i]?.classList.add('is-focus');
+    const d = g.nodes[i];
+    const others = [...near].filter(n => n !== i).map(n => g.nodes[n].label);
+    const html = d.kind === 'actor'
+      ? `<b>${escapeHtml(d.label)}</b><span>in ${others.length} delle tue serie</span>${others.slice(0, 6).map(t => `<i>${escapeHtml(t)}</i>`).join('')}`
+      : `<b>${escapeHtml(d.label)}</b>${typeof d.rating === 'number' ? `<span>Il tuo voto ${statsPill(d.rating)}</span>` : ''}<span>con ${others.slice(0, 4).map(escapeHtml).join(', ')}</span>`;
+    if (e) statsTip.show(html, e.clientX, e.clientY);
+    else { const r = nodeEls[i].getBoundingClientRect(); statsTip.show(html, r.right, r.top); }
+  };
+  const nearest = (e) => {
+    const p = svgPoint(svg, e, W, H);
+    let best = -1, bd = 18 * Math.max(1, W / (svg.getBoundingClientRect().width || W));
+    g.nodes.forEach((d, i) => { const dd = Math.hypot(d.x - p.x, d.y - p.y); if (dd < bd) { bd = dd; best = i; } });
+    return best;
+  };
+  svg.addEventListener('pointermove', (e) => focusNode(nearest(e), e));
+  svg.addEventListener('pointerleave', () => focusNode(-1));
+  svg.addEventListener('click', (e) => {
+    const i = nearest(e);
+    if (i >= 0 && g.nodes[i].kind === 'series') { statsTip.hide(); openShowDetails(g.nodes[i].label); }
+  });
+  panel.querySelectorAll('[data-actor]').forEach(btn => {
+    const i = g.nodes.findIndex(d => d.id === `a:${btn.dataset.actor}`);
+    btn.addEventListener('pointerenter', () => focusNode(i));
+    btn.addEventListener('focus', () => focusNode(i));
+    btn.addEventListener('pointerleave', () => focusNode(-1));
+    btn.addEventListener('blur', () => focusNode(-1));
+    btn.addEventListener('click', () => focusNode(i));
+  });
+};
+
+// ---------- 6. DNA dei gusti ----------
+const renderDna = (panel, ctx) => {
+  const st = ctx.stats();
+  const rows = mapRows(st.genres, 10);
+  if (rows.length < 3) { panel.innerHTML = `<div class="vtr-empty"><p>Servono almeno tre generi fra le serie viste, con i dati TMDB.</p></div>`; return; }
+  const total = rows.reduce((a, r) => a + r.value, 0);
+  const max = Math.max(...rows.map(r => r.value));
+  const C = 230, R0 = 62, R1 = 196, n = rows.length, gap = 0.05;
+  const span = (Math.PI * 2) / n;
+  const petals = rows.map((r, i) => {
+    const a0 = i * span + gap / 2, a1 = (i + 1) * span - gap / 2;
+    const rr = R0 + Math.sqrt(r.value / max) * (R1 - R0);
+    const [x0, y0] = polarXY(C, C, R0, a0), [x1, y1] = polarXY(C, C, rr, a0), [x2, y2] = polarXY(C, C, rr, a1), [x3, y3] = polarXY(C, C, R0, a1);
+    const d = `M${round1(x0)} ${round1(y0)}L${round1(x1)} ${round1(y1)}A${round1(rr)} ${round1(rr)} 0 0 1 ${round1(x2)} ${round1(y2)}L${round1(x3)} ${round1(y3)}A${R0} ${R0} 0 0 0 ${round1(x0)} ${round1(y0)}Z`;
+    const [lx, ly] = polarXY(C, C, rr + 16, (a0 + a1) / 2);
+    const s = Math.sin((a0 + a1) / 2);
+    return { r, i, d, lx, ly, anchor: Math.abs(s) < 0.25 ? 'middle' : s > 0 ? 'start' : 'end' };
+  });
+  const rated = rows.filter(r => r.rating != null).sort((a, b) => b.rating - a.rating);
+  const fav = rated[0], least = rated.length > 2 ? rated[rated.length - 1] : null;
+  // Il colore e' relativo ai TUOI generi: con medie tutte fra 7 e 8 le soglie
+  // assolute degli anelli darebbero un fiore tutto arancione. Il terzo che
+  // premi di piu', quello di mezzo, quello che premi di meno.
+  const relTier = new Map(rated.map((r, i) => [r.label, i < rated.length / 3 ? 'stx-good' : i < (rated.length * 2) / 3 ? 'stx-mid' : 'stx-bad']));
+  const tierOf = (r) => relTier.get(r.label) || 'stx-none';
+  ctx.ui.dna = rows;
+  panel.innerHTML = `<p class="vtr-lead vtr-dna-sentence">Guardi soprattutto <b>${escapeHtml(rows[0].label)}</b> e <b>${escapeHtml(rows[1].label)}</b>${fav ? `; il genere che premi di più è <b>${escapeHtml(fav.label)}</b> (${fmtVote(fav.rating)})` : ''}${least && least !== fav ? `, quello che ti convince meno <b>${escapeHtml(least.label)}</b> (${fmtVote(least.rating)})` : ''}.</p>
+    <div class="stx-grid stx-grid-feature">
+      <div class="stx-plate"><svg class="vtr-dna-svg" viewBox="-90 -6 ${C * 2 + 180} ${C * 2 + 12}" role="img" aria-label="${escapeHtml(`Generi delle serie viste: ${rows.map(r => `${r.label} ${r.value}`).join(', ')}`)}">
+        <defs><filter id="vtrDnaBloom" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="5"/></filter></defs>
+        <circle class="stx-guide" cx="${C}" cy="${C}" r="${R0 - 8}"/><circle class="stx-guide" cx="${C}" cy="${C}" r="${R1 + 2}"/>
+        <g filter="url(#vtrDnaBloom)" class="vtr-dna-glow">${petals.map(p => `<path class="vtr-dna-petal ${tierOf(p.r)}" d="${p.d}"/>`).join('')}</g>
+        <g>${petals.map(p => `<path class="vtr-dna-petal ${tierOf(p.r)}" data-g="${p.i}" d="${p.d}"/>`).join('')}</g>
+        ${petals.map(p => `<text class="vtr-dna-label" x="${round1(p.lx)}" y="${round1(p.ly + 4)}" text-anchor="${p.anchor}">${escapeHtml(p.r.label)}</text>`).join('')}
+        <text class="vtr-dna-center" x="${C}" y="${C - 4}" text-anchor="middle">${fmtInt((rows[0].value / total) * 100)}%</text>
+        <text class="vtr-dna-center-sub" x="${C}" y="${C + 18}" text-anchor="middle">${escapeHtml(rows[0].label)}</text>
+      </svg></div>
+      <div class="stx-plate"><h4 class="stx-plate-title">Generi<span class="stx-plate-sub">serie e voto medio</span></h4>${statsBars(rows, 'dna')}<div class="stx-drill" hidden></div></div>
+    </div>
+    <p class="stx-radar-key"><span class="vtr-key-dot is-good" aria-hidden="true"></span><span>I generi che premi di più</span><span class="vtr-key-dot is-mid" aria-hidden="true"></span><span>Nella media</span><span class="vtr-key-dot is-bad" aria-hidden="true"></span><span>Quelli che premi di meno</span></p>
+    <p class="stx-axis-note">Lunghezza: quante serie di quel genere hai visto. Colore: il voto medio, rispetto agli altri tuoi generi. Una serie può avere più generi.</p>`;
+  rows.forEach((r, i) => { ctx.drill[`dna:${i}`] = { label: r.label, titles: r.titles }; });
+  const svg = panel.querySelector('.vtr-dna-svg');
+  svg.querySelectorAll('[data-g]').forEach(el => {
+    const r = rows[+el.dataset.g];
+    el.addEventListener('pointermove', (e) => statsTip.show(`<b>${escapeHtml(r.label)}</b><span>${fmtInt(r.value)} serie, ${fmtInt((r.value / total) * 100)}% delle presenze</span>${r.rating != null ? `<span>Voto medio ${statsPill(r.rating)}</span>` : ''}`, e.clientX, e.clientY));
+    el.addEventListener('pointerleave', () => statsTip.hide());
+    el.addEventListener('click', () => panel.querySelector(`[data-drill="dna:${el.dataset.g}"]`)?.click());
+  });
+};
+
+// ---------- 7. Tu e il mondo ----------
+const renderWorld = (panel, ctx) => {
+  const st = ctx.stats();
+  const byGenre = new Map();
+  for (const r of st.rated) {
+    if (r.tmdb == null) continue;
+    for (const gname of showDetailsCache.get(r.title)?.genre_names || []) {
+      const e = byGenre.get(gname) || { label: gname, mine: 0, world: 0, n: 0, titles: [] };
+      e.mine += r.avg; e.world += r.tmdb; e.n++; e.titles.push(r.title);
+      byGenre.set(gname, e);
+    }
+  }
+  const rows = [...byGenre.values()].filter(e => e.n >= 2).map(e => ({ ...e, mine: e.mine / e.n, world: e.world / e.n, diff: (e.mine - e.world) / e.n }))
+    .sort((a, b) => b.diff - a.diff);
+  if (!rows.length) { panel.innerHTML = `<div class="vtr-empty"><p>Servono almeno due serie votate per genere, con il voto TMDB.</p></div>`; return; }
+  const lo = Math.max(0, Math.floor(Math.min(...rows.flatMap(r => [r.mine, r.world])) - 0.5)), hi = 10;
+  const W = 640, L = 150, Rr = 70, row = 34, T = 28, H = T + rows.length * row + 8;
+  const sx = (v) => L + ((v - lo) / (hi - lo)) * (W - L - Rr);
+  const grid = [];
+  for (let v = lo; v <= hi; v++) grid.push(`<line class="vtr-tl-grid" x1="${round1(sx(v))}" y1="${T - 8}" x2="${round1(sx(v))}" y2="${H}"/><text class="vtr-axis" x="${round1(sx(v))}" y="14" text-anchor="middle">${v}</text>`);
+  const bells = rows.map((r, i) => {
+    const y = T + i * row + row / 2;
+    const up = r.diff >= 0;
+    return `<g class="vtr-db" data-r="${i}">
+      <text class="vtr-db-label" x="${L - 14}" y="${y + 4}" text-anchor="end">${escapeHtml(r.label)}</text>
+      <line class="vtr-db-line ${up ? 'stx-up' : 'stx-down'}" x1="${round1(sx(r.world))}" y1="${y}" x2="${round1(sx(r.mine))}" y2="${y}"/>
+      <circle class="vtr-db-world" cx="${round1(sx(r.world))}" cy="${y}" r="5"/>
+      <circle class="vtr-db-mine ${up ? 'stx-up' : 'stx-down'}" cx="${round1(sx(r.mine))}" cy="${y}" r="6"/>
+      <text class="vtr-db-diff ${up ? 'stx-up' : 'stx-down'}" x="${W - 8}" y="${y + 4}" text-anchor="end">${up ? '+' : ''}${fmtVote(r.diff)}</text>
+    </g>`;
+  }).join('');
+  const most = rows[0], least = rows[rows.length - 1];
+  panel.innerHTML = `<p class="vtr-lead">${most.diff > 0.05 ? `Con <b>${escapeHtml(most.label)}</b> sei più generoso del pubblico (${fmtVote(most.diff)} punti in più)` : 'In nessun genere sei più generoso del pubblico'}${least.diff < -0.05 ? `, con <b>${escapeHtml(least.label)}</b> più severo (${fmtVote(-least.diff)} in meno)` : ''}.</p>
+    <div class="stx-plate"><svg class="vtr-db-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(`Voto medio tuo e di TMDB per genere: ${rows.map(r => `${r.label} tu ${fmtVote(r.mine)}, TMDB ${fmtVote(r.world)}`).join('; ')}`)}">${grid.join('')}${bells}</svg>
+      <p class="stx-radar-key"><span class="vtr-key-dot is-world" aria-hidden="true"></span><span>TMDB, sulle stesse serie</span><span class="vtr-key-dot is-on" aria-hidden="true"></span><span>Tu</span></p></div>
+    <p class="stx-axis-note">Solo i generi con almeno due serie votate. Il voto TMDB è la media del pubblico sulle stesse serie che hai votato tu.</p>`;
+  panel.querySelectorAll('.vtr-db').forEach(el => {
+    const r = rows[+el.dataset.r];
+    el.addEventListener('pointermove', (e) => statsTip.show(`<b>${escapeHtml(r.label)}</b><span>Tu ${statsPill(r.mine)} TMDB <span class="stx-pill stx-none">${fmtVote(r.world)}</span></span><span>${fmtInt(r.n)} serie votate</span>`, e.clientX, e.clientY));
+    el.addEventListener('pointerleave', () => statsTip.hide());
+  });
+};
+
+// ---------- 8. Passaporto ----------
+// Il paese d'origine (origin_country) entra nella cache dei dettagli dalla v23:
+// le serie scaricate prima non lo hanno finche' non vengono aggiornate. Il
+// pulsante "Completa" lo chiede subito a TMDB, sei serie alla volta.
+const regionName = (() => {
+  let dn = null;
+  try { dn = new Intl.DisplayNames(['it'], { type: 'region' }); } catch (e) { dn = null; }
+  return (code) => { try { return dn?.of(code) || code; } catch (e) { return code; } };
+})();
+const languageName = (() => {
+  let dn = null;
+  try { dn = new Intl.DisplayNames(['it'], { type: 'language' }); } catch (e) { dn = null; }
+  return (code) => { try { return dn?.of(code) || code; } catch (e) { return code; } };
+})();
+
+const renderPassport = (panel, ctx) => {
+  const lib = libraryEntries().filter(x => x.type !== 'todo' && x.type !== 'future');
+  const countries = new Map(), langs = new Map();
+  const missing = [];
+  for (const { show } of lib) {
+    const d = showDetailsCache.get(show.title);
+    if (!d) continue;
+    if (!Array.isArray(d.origin_country)) { missing.push(show); continue; }
+    for (const code of d.origin_country.length ? d.origin_country : []) {
+      const e = countries.get(code) || { code, titles: [], sum: 0, rated: 0 };
+      e.titles.push(show.title);
+      const r = ratingOf(show.title)?.average;
+      if (typeof r === 'number') { e.sum += r; e.rated++; }
+      countries.set(code, e);
+    }
+    if (d.original_language) langs.set(d.original_language, (langs.get(d.original_language) || 0) + 1);
+  }
+  const list = [...countries.values()].sort((a, b) => b.titles.length - a.titles.length || a.code.localeCompare(b.code));
+  list.forEach((c, i) => { ctx.drill[`country:${i}`] = { label: regionName(c.code), titles: c.titles }; });
+  const tilt = (code) => ((parseInt(hashString(code), 16) % 9) - 4);
+  panel.innerHTML = `<p class="vtr-lead">${list.length ? `<b>${fmtInt(list.length)}</b> ${list.length === 1 ? 'paese' : 'paesi'} di produzione${langs.size ? ` e <b>${fmtInt(langs.size)}</b> ${langs.size === 1 ? 'lingua originale' : 'lingue originali'}` : ''} fra le serie che hai visto.` : 'Nessun paese ancora: i dati arrivano da TMDB.'}</p>
+    ${missing.length ? `<div class="vtr-actions"><button type="button" class="btn btn-secondary" data-complete><i class="fas fa-earth-europe btn-icon" aria-hidden="true"></i> Completa i paesi (${fmtInt(missing.length)} serie)</button><span class="vtr-progress" role="status"></span></div>` : ''}
+    <div class="stx-plate"><div class="vtr-stamps">${list.map((c, i) => `
+      <button type="button" class="vtr-stamp${i % 3 === 1 ? ' is-gold' : ''}" data-drill="country:${i}" aria-expanded="false" style="--tilt:${tilt(c.code)}deg"
+        aria-label="${escapeHtml(`${regionName(c.code)}: ${c.titles.length} serie${c.rated ? `, voto medio ${fmtVote(c.sum / c.rated)}` : ''}. Mostra le serie`)}">
+        <span class="vtr-stamp-code">${escapeHtml(c.code)}</span>
+        <span class="vtr-stamp-name">${escapeHtml(regionName(c.code))}</span>
+        <span class="vtr-stamp-count">${fmtInt(c.titles.length)} serie${c.rated ? `, media ${fmtVote(c.sum / c.rated)}` : ''}</span>
+      </button>`).join('')}</div><div class="stx-drill" hidden></div></div>
+    ${langs.size ? `<div class="stx-plate"><h4 class="stx-plate-title">Lingue originali</h4><div class="stx-chips">${[...langs].sort((a, b) => b[1] - a[1]).map(([l, n]) => `<span class="vtr-lang">${escapeHtml(languageName(l))}<b>${fmtInt(n)}</b></span>`).join('')}</div></div>` : ''}`;
+  const btn = panel.querySelector('[data-complete]');
+  if (btn) btn.onclick = async () => {
+    if (!navigator.onLine) { showError('Serve la connessione per chiedere i paesi a TMDB.'); return; }
+    btn.disabled = true;
+    const status = panel.querySelector('.vtr-progress');
+    let done = 0;
+    for (let i = 0; i < missing.length; i += 6) {
+      if (!ctx.isCurrent('passport')) return;
+      await Promise.all(missing.slice(i, i + 6).map(show => fetchShowDetails(show.title, showDetailsCache.get(show.title)?.id || show.tmdbId || null, { force: true }).catch(() => null)));
+      done = Math.min(missing.length, i + 6);
+      status.textContent = `${done} di ${missing.length}…`;
+    }
+    if (ctx.isCurrent('passport')) ctx.refresh();
+  };
+};
+
+// ---------- 9. Indovina la serie ----------
+const GUESS_ROUNDS = 10;
+const GUESS_BLUR = [28, 18, 11, 5, 0];
+const renderGuess = (panel, ctx) => {
+  const pool = libraryEntries().filter(x => x.show.poster).map(x => x.show);
+  if (pool.length < 4) { panel.innerHTML = `<div class="vtr-empty"><p>Servono almeno quattro serie con la locandina.</p></div>`; return; }
+  const bestKey = scopedKey('guess-best');
+  const game = { round: 0, score: 0, used: new Set(), step: 0, timer: null, answered: false, current: null, options: [] };
+  const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const stop = () => { clearInterval(game.timer); game.timer = null; };
+  const setBlur = () => panel.querySelector('.vtr-guess-poster')?.setAttribute('data-step', String(game.step));
+  const next = () => {
+    stop();
+    if (game.round >= GUESS_ROUNDS) return end();
+    game.round++; game.step = 0; game.answered = false;
+    const candidates = pool.filter(s => !game.used.has(s.title));
+    game.current = candidates[Math.floor(Math.random() * candidates.length)] || pool[0];
+    game.used.add(game.current.title);
+    game.options = shuffle([game.current, ...shuffle(pool.filter(s => s.title !== game.current.title)).slice(0, 3)]);
+    panel.innerHTML = `<div class="vtr-guess">
+      <div class="vtr-guess-head"><span>Round <b>${game.round}</b> di ${GUESS_ROUNDS}</span><span>Punti <b data-score>${game.score}</b></span></div>
+      <div class="vtr-guess-stage">
+        <div class="vtr-guess-poster" data-step="0">${posterFallbackHtml(game.current.title)}<img class="poster" src="${escapeHtml(game.current.poster)}" alt="Locandina da indovinare" draggable="false"></div>
+        <div class="vtr-guess-side">
+          <p class="vtr-lead">Quale serie è? Prima rispondi, più punti prendi: la locandina si schiarisce da sola.</p>
+          <div class="vtr-guess-options">${game.options.map((s, i) => `<button type="button" class="vtr-guess-opt" data-opt="${i}"><kbd>${i + 1}</kbd><span>${escapeHtml(s.title)}</span></button>`).join('')}</div>
+          <div class="vtr-guess-feedback" role="status"></div>
+        </div>
+      </div></div>`;
+    panel.querySelectorAll('[data-opt]').forEach(b => { b.onclick = () => answer(+b.dataset.opt); });
+    game.timer = setInterval(() => {
+      if (!ctx.isCurrent('guess')) { stop(); return; }
+      if (game.step < GUESS_BLUR.length - 2) { game.step++; setBlur(); } else stop();
+    }, 2600);
+  };
+  const answer = (i) => {
+    if (game.answered) return;
+    game.answered = true; stop();
+    const right = game.options[i] === game.current;
+    const points = right ? GUESS_BLUR.length - 1 - game.step : 0;
+    game.score += points;
+    game.step = GUESS_BLUR.length - 1; setBlur();
+    panel.querySelectorAll('[data-opt]').forEach((b, k) => {
+      b.disabled = true;
+      if (game.options[k] === game.current) b.classList.add('is-right');
+      else if (k === i) b.classList.add('is-wrong');
+    });
+    panel.querySelector('[data-score]').textContent = String(game.score);
+    panel.querySelector('.vtr-guess-feedback').innerHTML = `${right ? `Giusto: <b>+${points}</b>` : `Era <b>${escapeHtml(game.current.title)}</b>`}
+      <button type="button" class="btn btn-primary vtr-guess-next">${game.round >= GUESS_ROUNDS ? 'Vedi il risultato' : 'Prossima'}</button>`;
+    const nb = panel.querySelector('.vtr-guess-next');
+    nb.onclick = next;
+    nb.focus();
+  };
+  const end = () => {
+    stop();
+    const max = GUESS_ROUNDS * (GUESS_BLUR.length - 1);
+    let best = 0;
+    try { best = parseInt(localStorage.getItem(bestKey), 10) || 0; } catch (e) { best = 0; }
+    const record = game.score > best;
+    if (record) { try { localStorage.setItem(bestKey, String(game.score)); } catch (e) { /* spazio pieno */ } }
+    panel.innerHTML = `<div class="vtr-guess vtr-guess-end">
+      <span class="vtr-rw-year" aria-hidden="true">${game.score}</span>
+      <h3 class="vtr-rw-lead">${game.score} punti su ${max}${record ? ': il tuo record' : best ? `. Il record è ${best}` : ''}.</h3>
+      <div class="vtr-actions"><button type="button" class="btn btn-primary" data-again><i class="fas fa-rotate-right btn-icon" aria-hidden="true"></i> Gioca ancora</button></div></div>`;
+    panel.querySelector('[data-again]').onclick = () => { game.round = 0; game.score = 0; game.used.clear(); next(); };
+  };
+  const onKey = (e) => {
+    if (!ctx.isCurrent('guess') || !panel.isConnected) return;
+    if (/^[1-4]$/.test(e.key) && !game.answered && game.options.length) { e.preventDefault(); answer(+e.key - 1); }
+  };
+  document.addEventListener('keydown', onKey);
+  next();
+  return () => { stop(); document.removeEventListener('keydown', onKey); };
+};
+
+const VTR_PANELS = [
+  { id: 'rewind',   label: 'Rewind',            hint: "L'anno in serie",            icon: 'fa-backward',       render: renderRewind },
+  { id: 'heatmap',  label: 'Calendario',        hint: 'Giorno per giorno',          icon: 'fa-calendar-days',  render: renderHeatmap },
+  { id: 'timeline', label: 'Linea del tempo',   hint: 'Le serie nella storia',      icon: 'fa-bars-staggered', render: renderTimeline },
+  { id: 'wall',     label: 'Muro dei colori',   hint: 'Locandine per tinta',        icon: 'fa-palette',        render: renderWall },
+  { id: 'cast',     label: 'Costellazione',     hint: 'Attori che ritornano',       icon: 'fa-circle-nodes',   render: renderConstellation },
+  { id: 'dna',      label: 'DNA dei gusti',     hint: 'I tuoi generi',              icon: 'fa-dna',            render: renderDna },
+  { id: 'world',    label: 'Tu e il mondo',     hint: 'Generi contro il pubblico',  icon: 'fa-scale-unbalanced', render: renderWorld },
+  { id: 'passport', label: 'Passaporto',        hint: 'Paesi e lingue',             icon: 'fa-passport',       render: renderPassport },
+  { id: 'guess',    label: 'Indovina la serie', hint: 'Dieci locandine sfocate',    icon: 'fa-eye-slash',      render: renderGuess },
+];
+
+const openVetrina = (startId = 'rewind') => {
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay stx-overlay vtr-overlay';
+  modal.innerHTML = `<div class="modal-content stx-modal vtr-modal">
+    <div class="modal-header"><h2><i class="fas fa-gem" aria-hidden="true"></i> Vetrina</h2><button class="modal-close" aria-label="Chiudi">&times;</button></div>
+    <div class="vtr-layout">
+      <div class="vtr-tabs" role="tablist" aria-label="Schede della Vetrina" aria-orientation="vertical">${VTR_PANELS.map(p => `
+        <button type="button" class="vtr-tab" role="tab" id="vtr-tab-${p.id}" data-panel="${p.id}" aria-controls="vtr-panel" aria-selected="false" tabindex="-1">
+          <i class="fas ${p.icon}" aria-hidden="true"></i><span class="vtr-tab-text"><b>${p.label}</b><small>${p.hint}</small></span>
+        </button>`).join('')}</div>
+      <div class="vtr-panel stx-body" id="vtr-panel" role="tabpanel" tabindex="0"></div>
+    </div>
+  </div>`;
+  const panel = modal.querySelector('.vtr-panel');
+  const tabs = [...modal.querySelectorAll('.vtr-tab')];
+  let current = null, cleanup = null, enterTimer = null;
+  let daysCache = null, statsCache = null;
+  const ctx = {
+    year: new Date().getFullYear(),
+    ui: {}, drill: {},
+    days: () => (daysCache = daysCache || viewingDays()),
+    years: () => vetrinaYears(ctx.days()),
+    stats: () => (statsCache = statsCache || computeStatistics()),
+    isCurrent: (id) => current === id && document.body.contains(modal),
+    refresh: () => { daysCache = null; statsCache = null; show(current, { keepFocus: true }); },
+  };
+  const show = (id, { keepFocus = false } = {}) => {
+    const p = VTR_PANELS.find(x => x.id === id) || VTR_PANELS[0];
+    if (cleanup) { try { cleanup(); } catch (e) { /* niente */ } cleanup = null; }
+    statsTip.hide();
+    current = p.id;
+    ctx.drill = {};
+    tabs.forEach(t => {
+      const on = t.dataset.panel === p.id;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+    });
+    panel.setAttribute('aria-labelledby', `vtr-tab-${p.id}`);
+    panel.dataset.panel = p.id;
+    panel.scrollTop = 0;
+    try { cleanup = p.render(panel, ctx) || null; }
+    catch (e) { console.error('Vetrina:', e); panel.innerHTML = '<div class="vtr-empty"><p>Questa scheda non si è potuta disegnare.</p></div>'; }
+    // Ingresso una volta per scheda; un cambio d'anno ridisegna e basta.
+    clearTimeout(enterTimer);
+    panel.classList.toggle('is-entering', !keepFocus);
+    if (!keepFocus) enterTimer = setTimeout(() => panel.classList.remove('is-entering'), 1600);
+  };
+  modal.querySelector('.vtr-tabs').addEventListener('click', (e) => {
+    const t = e.target.closest('.vtr-tab');
+    if (t) show(t.dataset.panel);
+  });
+  modal.querySelector('.vtr-tabs').addEventListener('keydown', (e) => {
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    let n = null;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') n = (i + 1) % tabs.length;
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') n = (i - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') n = 0;
+    else if (e.key === 'End') n = tabs.length - 1;
+    if (n === null) return;
+    e.preventDefault();
+    tabs[n].focus();
+    show(tabs[n].dataset.panel);
+  });
+  panel.addEventListener('click', (e) => {
+    const y = e.target.closest('[data-year]');
+    if (y) { ctx.year = +y.dataset.year; show(current, { keepFocus: true }); return; }
+    const d = e.target.closest('[data-drill]');
+    if (d) {
+      const entry = ctx.drill[d.dataset.drill];
+      if (entry) toggleStatsDrill(d, { ui: { drill: { [d.dataset.drill]: {
+        label: entry.label,
+        items: [...new Set(entry.titles)].map(t => ({ title: t, rating: ratingOf(t)?.average ?? null }))
+          .sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1) || a.title.localeCompare(b.title)),
+      } } } });
+      return;
+    }
+    const t = e.target.closest('[data-title]');
+    if (t) { statsTip.hide(); openShowDetails(t.dataset.title); }
+  });
+  modal.querySelector('.modal-close').onclick = () => modal.remove();
+  modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+  mountModal(modal);
+  const removeModal = modal.remove;
+  modal.remove = () => { if (cleanup) { try { cleanup(); } catch (e) { /* niente */ } } statsTip.destroy(); removeModal(); };
+  show(startId);
+  if (navigator.onLine) prefetchDetails().catch(() => {}).then((changed) => { if (changed && document.body.contains(modal)) ctx.refresh(); });
 };
 
 const PRINT_STYLES = `
@@ -6304,11 +8155,11 @@ const PRINT_STYLES = `
 const printList = () => {
   let globalCounter = 1;
   const sections = data.map((cat) => {
-    const isNumberedCat = !UNNUMBERED_CATS.some(e => cat.name.toLowerCase().includes(e));
+    const numbered = isNumberedCat(cat);
     if (!cat.shows.length) return '';
     const rows = cat.shows.map((show) => {
       const isLegend = (show.seasons_count || 0) >= 8;
-      const num = isNumberedCat ? `<span class="num">${globalCounter++}.</span> ` : '';
+      const num = numbered ? `<span class="num">${globalCounter++}.</span> ` : '';
       const crown = isLegend ? '<span class="crown">&#9819;</span> ' : '';
       const r = ratingOf(show.title);
       const rating = r ? ` <span class="score">${r.average.toFixed(1)}</span>` : '';
@@ -6469,23 +8320,7 @@ const generateShowShareImage = (title) => {
 
 const shareShowCard = async (title) => {
   try {
-    const canvas = generateShowShareImage(title);
-    canvas.toBlob(async (blob) => {
-      if (!blob) { showError('Non sono riuscito a generare l\'immagine.'); return; }
-      const safeName = title.replace(/[^a-z0-9]+/gi, '_').toLowerCase();
-      const file = new File([blob], `${safeName}.png`, { type: 'image/png' });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        try { await navigator.share({ files: [file], title }); return; }
-        catch (e) { /* annullato o fallito: proseguiamo col download */ }
-      }
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = `${safeName}.png`;
-      a.style.display = 'none';
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1000);
-    }, 'image/png');
+    await shareCanvasImage(generateShowShareImage(title), title, title);
   } catch (e) {
     console.error('Errore generazione immagine condivisione:', e);
     showError('Non sono riuscito a generare l\'immagine da condividere.');
@@ -6541,9 +8376,103 @@ const resetData = async () => {
   await render();
 };
 
+// ==================== [v23] DATI ORFANI ====================
+// Eliminando una serie, voto e diario restano (riaggiungendola si ritrovano):
+// e' voluto, ma prima non c'era modo di vederli ne' di toglierli. Qui si
+// elencano le voci di ratingsData e watchData senza una serie in libreria, e
+// per ognuna si puo' riaggiungere la serie o cancellare i dati.
+const orphanEntries = () => {
+  const alive = new Set();
+  for (const c of data) for (const show of c.shows) alive.add(show.title);
+  const out = new Map();
+  const slot = (t) => { if (!out.has(t)) out.set(t, { title: t }); return out.get(t); };
+  // Tutte le voci, anche quelle con i soli voti per stagione: sono dati anche loro.
+  for (const t in ratingsData) if (!alive.has(t) && ratingsData[t]) slot(t).rating = ratingsData[t];
+  for (const [t, w] of Object.entries(watchData)) if (!alive.has(t) && w) slot(t).watch = w;
+  return [...out.values()].sort((a, b) => a.title.localeCompare(b.title));
+};
+const describeOrphan = (o) => {
+  const bits = [];
+  if (typeof o.rating?.average === 'number') bits.push(`voto ${o.rating.average.toFixed(1).replace('.', ',')}`);
+  const seasons = Object.keys(o.rating?.seasons || {}).length;
+  if (seasons) bits.push(`${seasons} ${seasons === 1 ? 'stagione votata' : 'stagioni votate'}`);
+  const notes = o.watch?.journal?.length || 0;
+  if (notes) bits.push(`${notes} ${notes === 1 ? 'nota' : 'note'} di diario`);
+  const eps = o.watch?.watchedEpisodes?.length || 0;
+  if (eps) bits.push(`${eps} episodi spuntati`);
+  if (o.watch?.startedAt || o.watch?.finishedAt) bits.push('date di visione');
+  return bits.join(', ') || 'nessun dato utile';
+};
+const forgetOrphans = async (titles) => {
+  const backup = titles.map(t => ({ t, r: ratingsData[t], w: watchData[t] }));
+  for (const t of titles) { delete ratingsData[t]; delete watchData[t]; }
+  await Promise.all([saveRatings(), saveWatchData()]);
+  return async () => {
+    for (const { t, r, w } of backup) { if (r) ratingsData[t] = r; if (w) watchData[t] = w; }
+    await Promise.all([saveRatings(), saveWatchData()]);
+  };
+};
+const openOrphansPanel = () => {
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay';
+  modal.innerHTML = `<div class="modal-content edit-modal orphan-modal">
+    <div class="modal-header"><h2><i class="fas fa-broom" aria-hidden="true"></i> Dati orfani</h2><button class="modal-close" aria-label="Chiudi">&times;</button></div>
+    <div class="orphan-body"></div>
+  </div>`;
+  const body = modal.querySelector('.orphan-body');
+  const paint = () => {
+    const list = orphanEntries();
+    if (!list.length) {
+      body.innerHTML = '<p class="orphan-empty">Nessun dato orfano: ogni voto e ogni scheda di visione appartengono a una serie della libreria.</p>';
+      return;
+    }
+    body.innerHTML = `<p class="orphan-intro">Voti e diario di serie che non sono più in libreria. Riaggiungendo una serie li ritrovi; cancellandoli spariscono anche dal cloud.</p>
+      <ul class="orphan-list">${list.map(o => `<li class="orphan-item">
+        <div class="orphan-text"><b>${escapeHtml(o.title)}</b><span>${escapeHtml(describeOrphan(o))}</span></div>
+        <button type="button" class="btn btn-secondary orphan-readd" data-title="${escapeHtml(o.title)}" aria-haspopup="menu" aria-expanded="false"><i class="fas fa-rotate-left btn-icon" aria-hidden="true"></i> Riaggiungi</button>
+        <button type="button" class="btn btn-secondary orphan-forget" data-title="${escapeHtml(o.title)}" aria-label="Cancella i dati di ${escapeHtml(o.title)}"><i class="fas fa-trash" aria-hidden="true"></i></button>
+      </li>`).join('')}</ul>
+      <div class="orphan-foot"><button type="button" class="btn btn-danger orphan-forget-all"><i class="fas fa-trash btn-icon" aria-hidden="true"></i> Cancella tutti (${list.length})</button></div>`;
+    body.querySelectorAll('.orphan-forget').forEach(btn => {
+      btn.onclick = async () => {
+        const t = btn.dataset.title;
+        const undo = await forgetOrphans([t]);
+        paint(); refreshActionsBadge();
+        showActionToast(`Dati di "${t}" cancellati.`, 'Annulla', async () => { await undo(); paint(); refreshActionsBadge(); });
+      };
+    });
+    body.querySelectorAll('.orphan-readd').forEach(btn => {
+      btn.onclick = () => openFloatingMenu(btn, [
+        { type: 'note', label: 'In quale categoria?' },
+        ...data.map((c, i) => ({ icon: CATEGORY_TYPE_META[categoryTypeOf(c)].icon, label: c.name, onSelect: async () => {
+          data[i].shows.push({ id: generateId(), title: btn.dataset.title, tags: [], addedAt: new Date().toISOString() });
+          saveData();
+          paint(); refreshActionsBadge();
+          await render();
+          showToast(`"${btn.dataset.title}" è di nuovo in "${c.name}", con i suoi dati.`, 'success');
+        } })),
+      ]);
+    });
+    body.querySelector('.orphan-forget-all').onclick = async () => {
+      const titles = list.map(o => o.title);
+      const ok = await confirmDialog({ title: 'Cancella tutti i dati orfani',
+        message: `Voti e diario di ${titles.length} serie che non sono in libreria vengono cancellati, anche dal cloud.`,
+        confirmLabel: 'Cancella', danger: true });
+      if (!ok) return;
+      const undo = await forgetOrphans(titles);
+      paint(); refreshActionsBadge();
+      showActionToast(`Cancellati i dati di ${titles.length} serie.`, 'Annulla', async () => { await undo(); paint(); refreshActionsBadge(); });
+    };
+  };
+  paint();
+  modal.querySelector('.modal-close').onclick = () => modal.remove();
+  modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+  mountModal(modal);
+};
+
 document.getElementById('printListBtn').onclick = printList;
 document.getElementById('statsBtn').onclick      = showStatistics;
-document.getElementById('resetBtn').onclick      = resetData;
+document.getElementById('vetrinaBtn').onclick    = () => openVetrina();
 document.getElementById('importFileInput').onchange = (e) => { if(e.target.files[0]) importFromFile(e.target.files[0]); e.target.value = ''; };
 
 // ==================== MENU AZIONI DELLA BARRA ====================
@@ -6551,14 +8480,16 @@ document.getElementById('importFileInput').onchange = (e) => { if(e.target.files
 // raccoglie le cinque azioni meno frequenti; sotto i 768px la barra nasconde
 // anche Stampa, Statistiche e Reset, che quindi finiscono qui in cima. Prima
 // erano due menu distinti (barra desktop + FAB mobile) con handler duplicati.
+// [v23] Reset non sta piu' nella barra: e' distruttivo e stava accanto alle
+// azioni di tutti i giorni. Vive in fondo a questo menu, in rosso.
 const COMPACT_BAR = '(max-width: 768px)';
 const buildActionsMenuItems = () => {
   const items = [];
   if (window.matchMedia(COMPACT_BAR).matches) {
     items.push(
-      { icon: 'fa-print',      label: 'Stampa lista', onSelect: printList },
       { icon: 'fa-chart-bar',  label: 'Statistiche',  onSelect: showStatistics },
-      { icon: 'fa-redo',       label: 'Reset',        onSelect: resetData },
+      { icon: 'fa-gem',        label: 'Vetrina',      onSelect: () => openVetrina() },
+      { icon: 'fa-print',      label: 'Stampa lista', onSelect: printList },
       { type: 'separator' },
     );
   }
@@ -6578,12 +8509,21 @@ const buildActionsMenuItems = () => {
     { icon: 'fa-download',     label: 'Esporta backup', onSelect: exportToFile },
     { icon: 'fa-upload',       label: 'Importa backup', onSelect: () => document.getElementById('importFileInput').click() },
   );
+  const orphans = orphanEntries().length;
+  if (orphans) items.push({ icon: 'fa-broom', label: `Dati orfani (${orphans})`, onSelect: openOrphansPanel });
   const notif = notificationMenuState();
   if (notif) items.push({ type: 'separator' }, notif);
+  items.push({ type: 'separator' }, { icon: 'fa-redo', label: storeScope === GUEST_SCOPE ? 'Reset: ripristina la libreria iniziale' : 'Reset: svuota la libreria', danger: true, onSelect: resetData });
   return items;
 };
 const actionsMenuBtn = document.getElementById('actionsMenuBtn');
 actionsMenuBtn.onclick = () => openFloatingMenu(actionsMenuBtn, buildActionsMenuItems());
+// Il ⋮ dice se c'e' qualcosa da sistemare dentro (dati orfani), senza aprirlo.
+const refreshActionsBadge = () => {
+  const n = orphanEntries().length;
+  actionsMenuBtn.classList.toggle('has-badge', n > 0);
+  actionsMenuBtn.setAttribute('aria-label', n ? `Altre azioni (${n} dati orfani da sistemare)` : 'Altre azioni');
+};
 
 document.getElementById('addCategoryForm').onsubmit = async (e) => {
   e.preventDefault();
@@ -6594,6 +8534,7 @@ document.getElementById('addCategoryForm').onsubmit = async (e) => {
     return;
   }
   data.push({ id: generateId(), name, type: categoryType(name), shows: [] });
+  // Il tipo si cambia poi dal pulsante sull'intestazione della categoria.
   saveData();
   document.getElementById('newCategoryName').value = '';
   closeSideNav(); // il form vive nel pannello: lasciarlo aperto nasconde il risultato

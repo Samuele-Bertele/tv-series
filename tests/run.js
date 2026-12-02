@@ -242,7 +242,7 @@ check('la libreria di partenza e\' versionata (.gitignore)',
   'senza l\'eccezione il file non viene pubblicato e il Reset da ospite non trova nulla');
 check('.gitignore presente', fs.existsSync(path.join(ROOT, '.gitignore')));
 check('package.json presente', fs.existsSync(path.join(ROOT, 'package.json')));
-check('VERSION del service worker incrementata', /const VERSION = 'v21'/.test(sw));
+check('VERSION del service worker incrementata', /const VERSION = 'v23'/.test(sw));
 // [v16] Caricando dall'interfaccia web di GitHub le cartelle si perdono: run.js
 // e index.js erano finiti alla radice e npm test non partiva piu'.
 check('i test stanno in tests/', fs.existsSync(path.join(ROOT, 'tests/run.js')) && !fs.existsSync(path.join(ROOT, 'run.js')));
@@ -553,6 +553,89 @@ group('9d. Statistiche (v16)');
 check('Prossime uscite scorre in orizzontale su telefono',
   /@media \(max-width: 768px\) \{[\s\S]*?\.upcoming-row \{[^}]*grid-auto-flow: column/.test(css));
 
+// ============================================================
+group('9d-bis. Statistiche: Osservatorio (v22)');
+// ============================================================
+{
+  const block = (name) => (appJs.match(new RegExp(`const ${name} = [\\s\\S]*?\\n\\};`)) || [''])[0];
+  const drawing = ['renderNucleus', 'renderRadar', 'renderScatter', 'renderDiary', 'statsKpi', 'statsBars', 'statsPillars', 'statsPlate', 'statsSection']
+    .map(block).join('\n');
+  check('i grafici sono SVG con attributi, senza layout inline',
+    drawing.length > 2000 && !/grid-template-columns|style="(?!(width|height|flex-grow):)/.test(drawing));
+  check('nessun colore scritto a mano nei grafici', !/(fill|stroke)="#|(fill|stroke)="rgb/.test(drawing),
+    'i colori dei grafici passano dalle classi stx- e quindi dai token');
+  check('il suggerimento a comparsa vive in <body>',
+    /const statsTip = [\s\S]{0,400}document\.body\.appendChild\(el\)/.test(appJs)
+    && /\.stx-tip \{[^}]*position: fixed/.test(css));
+  check('chiudendo le statistiche il suggerimento sparisce',
+    /modal\.remove = \(\) => \{ statsTip\.destroy\(\); removeModal\(\); \};/.test(appJs));
+  check("l'ingresso animato avviene una volta sola",
+    /class="stx-body is-entering"/.test(appJs) && /body\.classList\.remove\('is-entering'\)/.test(appJs)
+    && /\.is-entering \.stx-orbit-wrap \{/.test(css));
+  check('movimento ridotto: niente ingresso ne\' quadrante che ruota',
+    /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.stx-orbit-wrap[^}]*\.stx-bezel/.test(css));
+  check('il quadrante ruota su un <div> a se\', non dentro l\'SVG con il filtro',
+    /<div class="stx-bezel" aria-hidden="true"><\/div>/.test(appJs) && /\.stx-bezel \{[^}]*animation: stxSpin/.test(css));
+  check('il Nucleo si usa da tastiera (frecce e Invio)',
+    /class="stx-orbit-wrap" tabindex="0"/.test(appJs) && /e\.key === 'ArrowRight'/.test(appJs) && /e\.key === 'Enter'/.test(appJs));
+  check('su touch il primo tocco legge e il secondo apre',
+    (appJs.match(/lastPointer === 'touch' && /g) || []).length >= 2);
+  check('Unbounded caricato con i pesi sottili',
+    /font-family: 'Unbounded';[^}]*font-weight: 200 900/.test(css));
+  check('fondo nero vero solo nelle statistiche', /--stx-void: #000000/.test(css)
+    && (css.match(/var\(--stx-void\)/g) || []).length >= 1 && !/body \{[^}]*--stx-void/.test(css));
+  check('testo degli SVG in rem, non in px', !/\.stx-(radar|sc)-[a-z]+ \{[^}]*font-size: \d+px/.test(css));
+}
+
+
+// ============================================================
+group('9g. v23: libreria, font in locale, Vetrina (struttura)');
+// ============================================================
+{
+  const exists = (f) => fs.existsSync(path.join(ROOT, f));
+  check('il tipo di categoria si legge da un punto solo',
+    /const categoryTypeOf = \(cat\) => \{/.test(appJs)
+    && !/includes\('sto guardando'\)|includes\('da vedere'\)/.test(appJs.replace(/const CATEGORY_TYPE_RULES[\s\S]*?\];/, ''))
+    && !/UNNUMBERED_CATS|EXCLUDED_CATEGORIES/.test(appJs),
+    'nessun controllo sul nome fuori da CATEGORY_TYPE_RULES');
+  check('un tipo scelto non viene ricalcolato dal nome',
+    /if \(cat\.typeChosen && CATEGORY_TYPES\.includes\(cat\.type\)\) return cat\.type;/.test(appJs)
+    && /const t = categoryTypeOf\(cat\);\s*\n\s*if \(cat\.type !== t\)/.test(appJs));
+  check('ogni spunta ha la sua data (episodio e stagione)',
+    /const markEpisode = [\s\S]{0,400}stampEpisode\(w, key, watched, localIsoDate\(\)\)/.test(appJs)
+    && /const markSeason = [\s\S]{0,500}stampEpisode\(w, key, watched, today\)/.test(appJs));
+  check('le date vivono in watchData, non in un quarto store',
+    /w\.watchedAt = w\.watchedAt \|\| \{\}/.test(appJs) && !/scopedKey\('watched-?at'\)/i.test(appJs));
+  check('Reset non sta piu\' nella barra', !/id="resetBtn"/.test(html) && /label: storeScope === GUEST_SCOPE \? 'Reset/.test(appJs));
+  check('Statistiche e\' il pulsante pieno della barra',
+    /class="btn btn-primary bar-action"\s*\n\s*id="statsBtn"/.test(html) && /class="btn btn-secondary bar-action"\s*\n\s*id="printListBtn"/.test(html));
+  check('il form "aggiungi a mano" parte chiuso dietro al suo pulsante',
+    /class="add-show-toggle" aria-expanded="false" aria-controls=/.test(appJs) && /addForm\.hidden = !formOpen;/.test(appJs)
+    && /\.add-show-form\[hidden\] \{ display: none; \}/.test(css));
+  check('segnaposto sotto ogni locandina, mostrato se l\'immagine manca',
+    /posterFallbackHtml\(show\.title\)/.test(appJs) && /img\.matches\?\.\('\.poster, \.legend-poster, \.resume-poster'\)\) img\.classList\.add\('is-missing'\)/.test(appJs)
+    && /\.poster\.is-missing[^{]*\{ visibility: hidden; \}/.test(css));
+  check('niente Google Fonts ne\' cdnjs nella pagina',
+    !/fonts\.googleapis\.com|fonts\.gstatic\.com|cdnjs\.cloudflare\.com/.test(html));
+  check('font e icone sono nel repo, con le licenze',
+    ['fonts/sora-latin.woff2', 'fonts/unbounded-latin.woff2', 'fonts/OFL-Sora.txt', 'fonts/OFL-Unbounded.txt',
+      'vendor/fontawesome/css/fontawesome.min.css', 'vendor/fontawesome/css/solid.min.css',
+      'vendor/fontawesome/webfonts/fa-solid-900.woff2', 'vendor/fontawesome/LICENSE.txt'].every(exists));
+  check('@font-face locali per Sora e Unbounded',
+    /font-family: 'Sora';[^}]*src: url\(fonts\/sora-latin\.woff2\)/.test(css) && /font-family: 'Unbounded';[^}]*src: url\(fonts\/unbounded-latin\.woff2\)/.test(css));
+  check('la cookie policy non elenca piu\' Google Fonts e cdnjs',
+    !/fonts\.googleapis\.com|cdnjs\.cloudflare\.com/.test(read('cookie.html')));
+  check('nove schede nella Vetrina', (appJs.match(/^  \{ id: '[a-z]+', +label: /gm) || []).length === 9);
+  check('la Vetrina e\' un elenco di schede accessibile',
+    /role="tablist" aria-label="Schede della Vetrina"/.test(appJs) && /role="tab" id="vtr-tab-\$\{p\.id\}"/.test(appJs)
+    && /role="tabpanel"/.test(appJs) && /e\.key === 'ArrowDown' \|\| e\.key === 'ArrowRight'/.test(appJs));
+  check('chiudendo la Vetrina si fermano gioco e suggerimento',
+    /modal\.remove = \(\) => \{ if \(cleanup\) \{ try \{ cleanup\(\); \} catch \(e\) \{ \/\* niente \*\/ \} \} statsTip\.destroy\(\); removeModal\(\); \};/.test(appJs));
+  check('il paese d\'origine entra nei dettagli TMDB', /origin_country: Array\.isArray\(details\.origin_country\)/.test(appJs));
+  check('"Metti da parte" non scrive una data di fine nel diario',
+    /const parkShow = [\s\S]*?\n\};/.test(appJs) && !/trackWatchTransition/.test((appJs.match(/const parkShow = [\s\S]*?\n\};/) || [''])[0]));
+  check('i dati orfani si possono riprendere (Annulla)', /const forgetOrphans = [\s\S]{0,600}return async \(\) =>/.test(appJs));
+}
 
 // ============================================================
 group('9e. Avvio e dati aggiornati (v17)');
@@ -775,8 +858,11 @@ if (!jsdomOk) {
     check('nessun anello sulla serie votata solo per stagione',
       !!cardOf('Solo stagioni') && !cardOf('Solo stagioni').querySelector('.rating-ring'));
     check('l\'anello c\'e\' sulla serie votata', !!cardOf('Serie lunga')?.querySelector('.rating-ring'));
+    // [v22] Dalla v21 sono tre <span class="sub-stat"> e non una stringa con i
+    // punti: il controllo segue il testo vero (spazi fra le misure compresi,
+    // senza i quali uno screen reader leggeva "3 serie1 categoria").
     check('il sottotitolo conta solo le serie davvero valutate',
-      /3 serie · 1 categoria · 1 valutate/.test(doc.getElementById('librarySubtitle')?.textContent || ''),
+      /^3 serie 1 categoria 1 valutata$/.test((doc.getElementById('librarySubtitle')?.textContent || '').replace(/\s+/g, ' ').trim()),
       doc.getElementById('librarySubtitle')?.textContent);
 
     const seasons3 = { seasons: [1, 2, 3].map(n => ({ season_number: n, name: `Stagione ${n}` })) };
@@ -1014,7 +1100,189 @@ if (!jsdomOk) {
     check('il filtro resta nella stessa modale e cambia stato',
       chip && chip.isConnected && chip.getAttribute('aria-pressed') === 'false');
     check('i titoli delle statistiche sono pulsanti', !!modal?.querySelector('button.stx-list-main[data-title]'));
+
+    // [v22] Osservatorio
+    const st2 = t.computeStatistics();
+    check('orbita: una voce per ogni serie vista o in corso', st2.orbit.length === 3
+      && st2.orbit.some(o => o.title === 'W' && o.live) && !st2.orbit.some(o => o.title === 'Z' || o.title === 'F'),
+      st2.orbit.map(o => o.title).join(','));
+    check('orbita: il tempo di ogni serie (rewatch compreso)',
+      st2.orbit.find(o => o.title === 'B')?.min === 1200 && st2.orbit.find(o => o.title === 'W')?.min === 180);
+    check('generi con i titoli dietro al conteggio',
+      (st2.genres.get('Dramma')?.titles || []).sort().join(',') === 'A,B,W');
+    check('spettro con i titoli per fascia', st2.distTitles[4].map(r => r.title).join() === 'A' && st2.distTitles[2].map(r => r.title).join() === 'B');
+    check('diario: i titoli finiti per mese', Array.isArray(st2.months[0].finishedTitles) && Array.isArray(st2.months[0].startedTitles));
+
+    const spikes = modal?.querySelectorAll('.stx-spikes .stx-spike[data-i]') || [];
+    check('il Nucleo disegna un raggio per serie', spikes.length === 3, `raggi: ${spikes.length}`);
+    check("l'anello del tempo ha i suoi pezzi", (modal?.querySelectorAll('.stx-tring .stx-tseg[data-seg]') || []).length >= 2);
+    const wrap = modal?.querySelector('.stx-orbit-wrap');
+    const readTitle = () => modal?.querySelector('[data-r="title"]');
+    wrap?.dispatchEvent(new w5.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    check('frecce sul Nucleo: il lettore mostra la serie', readTitle()?.textContent === 'W' && !readTitle()?.hidden,
+      readTitle()?.textContent);
+    check('...e la serie e\' accesa', !!modal?.querySelector('.stx-spikes .stx-spike.is-active')
+      && modal?.querySelector('.stx-orbit')?.classList.contains('has-spike'));
+    wrap?.dispatchEvent(new w5.FocusEvent('blur'));
+    check('uscendo dal Nucleo torna il totale', readTitle()?.hidden === true);
+    const unitBtn = modal?.querySelector('[data-unit]');
+    unitBtn?.click();
+    check("l'unita' del lettore cambia (ore, giorni, settimane)", unitBtn?.textContent === 'giorni');
+
+    const pillar = modal?.querySelector('.stx-pillar[data-drill="dist:4"]');
+    pillar?.click();
+    const drillBox = pillar?.closest('.stx-plate')?.querySelector('.stx-drill');
+    check('una colonna dello spettro apre le sue serie',
+      drillBox && !drillBox.hidden && [...drillBox.querySelectorAll('.stx-drill-chip[data-title]')].map(b => b.dataset.title).join() === 'A'
+      && pillar.getAttribute('aria-expanded') === 'true');
+    pillar?.click();
+    check('...e un secondo clic la richiude', drillBox?.hidden === true && pillar?.getAttribute('aria-expanded') === 'false');
+    check('le colonne vuote non si aprono', !!modal?.querySelector('.stx-pillar[disabled]'));
+    const genreRow = modal?.querySelector('.stx-bar-row[data-drill^="genre:"]');
+    genreRow?.click();
+    check('un genere apre le sue serie',
+      (genreRow?.closest('.stx-plate')?.querySelectorAll('.stx-drill-chip') || []).length === 3);
+
+    const ranked = modal?.querySelector('li[data-axes]');
+    ranked?.dispatchEvent(new w5.Event('focusin', { bubbles: true }));
+    check("l'impronta mostra la serie in classifica",
+      modal?.querySelector('.stx-radar-ghost')?.classList.contains('is-on')
+      && modal?.querySelector('[data-ghost-label]')?.textContent === ranked?.dataset.axesLabel);
+    check('indice delle sezioni', [...(modal?.querySelectorAll('.stx-index [data-goto]') || [])]
+      .filter(b => !b.hidden).every(b => modal.querySelector(`#stx-sec-${b.dataset.goto}`)));
     modal?.remove();
+    check('nessun suggerimento orfano dopo la chiusura', !doc.querySelector('.stx-tip'));
+  };
+
+
+  // [v23] Tipo di categoria, date delle spunte, ritmo, serie ferme, dati
+  // orfani, Vetrina: sul codice vero, in jsdom.
+  const v23Test = async () => {
+    group('10c. v23 in jsdom (libreria, ritmo, orfani, Vetrina)');
+    const d6 = new JSDOM(html, { runScripts: 'outside-only', url: 'https://example.test/' });
+    const w6 = d6.window;
+    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+    w6.firebase = undefined;
+    w6.fetch = async () => ({ ok: false, status: 503, json: async () => ({}), text: async () => '' });
+    w6.matchMedia = () => ({ matches: false, addEventListener: () => {} });
+    w6.IntersectionObserver = function () { this.observe = () => {}; this.disconnect = () => {}; };
+    w6.requestAnimationFrame = (fn) => setTimeout(fn, 0);
+    const iso = (daysAgo) => { const x = new Date(); x.setDate(x.getDate() - daysAgo); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+    w6.localStorage.setItem('tvtracker:guest:data', JSON.stringify([
+      { name: 'In corso adesso', type: 'watching', typeChosen: true, shows: [{ title: 'Veloce', poster: 'https://x/v.jpg' }, { title: 'Ferma', poster: 'https://x/f.jpg' }, { title: 'In pari', poster: 'https://x/p.jpg' }] },
+      { name: 'Drama', shows: [{ title: 'Vista', progress: '1', poster: 'https://x/a.jpg' }, { title: 'Altra', progress: '2', poster: 'https://x/b.jpg' }] },
+      { name: 'Da vedere in futuro', shows: [] },
+    ]));
+    w6.localStorage.setItem('tvtracker:guest:watchdata', JSON.stringify({
+      Veloce: { watchedEpisodes: ['1x1', '1x2', '1x3', '1x4'], watchedAt: { '1x1': iso(6), '1x2': iso(5), '1x3': iso(4), '1x4': iso(3) }, startedAt: iso(6), lastMarkedAt: Date.now() - 3 * 86400000 },
+      Ferma: { watchedEpisodes: ['1x1', '1x2'], startedAt: iso(90), lastMarkedAt: Date.now() - 40 * 86400000 },
+      'In pari': { watchedEpisodes: ['1x1', '1x2'], startedAt: iso(10), lastMarkedAt: Date.now() - 30 * 86400000 },
+      Vista: { startedAt: iso(20), finishedAt: iso(10) },
+      Sparita: { journal: [{ date: iso(1), text: 'nota', id: 'n1' }] },
+    }));
+    w6.localStorage.setItem('tvtracker:guest:ratings', JSON.stringify({
+      Vista: { cast: 8, trama: 8, ambientazione: 8, colonna_sonora: 8, coinvolgimento: 8, average: 8, savedAt: new Date().toISOString() },
+      Altra: { cast: 6, trama: 6, ambientazione: 6, colonna_sonora: 6, coinvolgimento: 6, average: 6 },
+      Rimossa: { cast: 5, trama: 5, ambientazione: 5, colonna_sonora: 5, coinvolgimento: 5, average: 5 },
+    }));
+    const HOOK = `\n;window.__v = { data: () => data, watch: () => watchData, ratings: () => ratingsData, showDetailsCache, categoryTypeOf, ensureSchema, markEpisode, markSeason,
+      paceOf, etaLabel, limboOf, orphanEntries, forgetOrphans, viewingDays, rewindOf, openVetrina, buildActionsMenuItems, render, titleInitials, VTR_PANELS };`;
+    try { w6.eval(appJs + HOOK); }
+    catch (e) { check('app.js si carica per il test v23', false, e.message); return; }
+    await wait(200);
+    const t = w6.__v, doc = w6.document;
+    const det = (n, extra = {}) => ({ number_of_episodes: n, number_of_seasons: 1, episode_run_time: [30], seasons: [{ season_number: 1, episode_count: n }],
+      genre_names: ['Dramma', 'Crime'], networks: 'HBO', first_air_date: '2015-01-01', status: 'Ended', vote_average: '7.0',
+      cast: [{ name: 'Attrice Ricorrente' }, { name: 'Altro' }], origin_country: ['IT'], original_language: 'it', ...extra });
+    t.showDetailsCache.set('Veloce', det(10));
+    t.showDetailsCache.set('Ferma', det(10));
+    t.showDetailsCache.set('In pari', det(4, { status: 'Returning Series', last_episode_to_air: { season_number: 1, episode_number: 2, air_date: iso(20) }, next_episode_to_air: { season_number: 1, episode_number: 3, air_date: iso(-7) } }));
+    t.showDetailsCache.set('Vista', det(8));
+    t.showDetailsCache.set('Altra', det(6, { origin_country: ['US'], original_language: 'en' }));
+
+    const lib = t.data();
+    check('tipo scelto: vale anche se il nome non lo dice', t.categoryTypeOf(lib[0]) === 'watching');
+    lib[0].name = 'Rinominata';
+    t.ensureSchema();
+    check('...e sopravvive a ensureSchema e a una rinomina', lib[0].type === 'watching' && t.categoryTypeOf(lib[0]) === 'watching');
+    check('senza scelta il tipo si deduce ancora dal nome', t.categoryTypeOf(lib[2]) === 'future' && t.categoryTypeOf(lib[1]) === 'custom');
+
+    t.markEpisode('Vista', 1, 1, true);
+    const today = iso(0);
+    check('la spunta salva la data di oggi', t.watch().Vista.watchedAt?.['1x1'] === today);
+    t.markEpisode('Vista', 1, 1, false);
+    check('togliendo la spunta sparisce anche la data', !t.watch().Vista.watchedAt);
+    t.markSeason('Altra', 1, 3, true);
+    check('la stagione intera prende la data di oggi', Object.values(t.watch().Altra.watchedAt || {}).length === 3);
+
+    const pace = t.paceOf('Veloce');
+    check('ritmo dalle spunte recenti', pace && pace.basis === 'recent' && pace.airedLeft === 6 && pace.eta, JSON.stringify(pace));
+    check('fine prevista a parole', /^Al tuo ritmo la finisci verso il |domani/.test(t.etaLabel(pace)), t.etaLabel(pace));
+    check('serie ferma da settimane', t.limboOf('Ferma')?.weeks >= 5);
+    check('in pari con le uscite non e\' ferma', t.limboOf('In pari') === null && t.etaLabel(t.paceOf('In pari')) === 'In pari con le uscite');
+    check('una serie seguita adesso non e\' ferma', t.limboOf('Veloce') === null);
+
+    const orphans = t.orphanEntries().map(o => o.title).sort().join(',');
+    check('dati orfani: voti e diario senza serie', orphans === 'Rimossa,Sparita', orphans);
+    const undo = await t.forgetOrphans(['Rimossa']);
+    check('cancellati...', !t.ratings().Rimossa && t.orphanEntries().length === 1);
+    await undo();
+    check('...e ripresi con Annulla', !!t.ratings().Rimossa && t.orphanEntries().length === 2);
+    const menu = t.buildActionsMenuItems();
+    check('menu ⋮: dati orfani e, in fondo, Reset in rosso',
+      menu.some(i => i.label === 'Dati orfani (2)') && menu[menu.length - 1].danger && /^Reset/.test(menu[menu.length - 1].label));
+
+    const days = t.viewingDays();
+    const veloceDays = [...days.values()].filter(d => d.titles.has('Veloce') && d.exact > 0).length;
+    check('calendario: le spunte con data contano come esatte', veloceDays === 4, String(veloceDays));
+    const vistaEst = [...days.values()].reduce((a, d) => a + (d.titles.get('Vista') || 0), 0);
+    check('calendario: gli episodi senza data si stimano dal diario', Math.abs(vistaEst - 8) < 1e-6, String(vistaEst));
+    const rw = t.rewindOf(new Date().getFullYear(), days);
+    check('Rewind: la serie finita e il voto dell\'anno', rw.finished.includes('Vista') && rw.best?.t === 'Vista' && rw.votes >= 1);
+    check('iniziali del segnaposto', t.titleInitials('The Walking Dead') === 'WD' && t.titleInitials('I Simpson') === 'S');
+
+    await t.render();
+    await wait(50);
+    const resume = doc.getElementById('resumeContainer');
+    check('Riprendi da qui segue il tipo, non il nome', (resume?.querySelectorAll('.resume-card') || []).length === 3);
+    check('Riprendi da qui: la fine prevista', /Al tuo ritmo la finisci/.test(resume?.textContent || ''));
+    check('Riprendi da qui: la serie ferma con le due scelte',
+      !!resume?.querySelector('.resume-card.is-stalled [data-park="Ferma"]') && !!resume?.querySelector('[data-snooze="Ferma"]'));
+    check('il pulsante del tipo sta nell\'intestazione di ogni categoria', doc.querySelectorAll('.cat-type-btn').length === 3);
+    check('form "aggiungi a mano" chiuso', [...doc.querySelectorAll('.add-show-form')].every(f => f.hidden));
+    doc.querySelector('.add-show-toggle')?.click();
+    check('...si apre dal suo pulsante', doc.querySelector('.add-show-form')?.hidden === false
+      && doc.querySelector('.add-show-toggle')?.getAttribute('aria-expanded') === 'true');
+
+    t.openVetrina();
+    await wait(30);
+    const vm = [...doc.querySelectorAll('.modal-overlay')].pop();
+    const tabs = [...(vm?.querySelectorAll('.vtr-tab') || [])];
+    check('Vetrina: nove schede', tabs.length === 9);
+    const broken = [];
+    for (const tab of tabs) {
+      tab.click();
+      await wait(5);
+      const panel = vm.querySelector('.vtr-panel');
+      if (tab.getAttribute('aria-selected') !== 'true' || !panel.textContent.trim() || /non si è potuta disegnare/.test(panel.textContent)) broken.push(tab.dataset.panel);
+    }
+    check('Vetrina: ogni scheda si disegna', !broken.length, broken.join(', '));
+    tabs[0].click(); await wait(5);
+    check('Rewind: l\'anno e la serie migliore', /Nel \d{4} hai passato/.test(vm.textContent) && !!vm.querySelector('.vtr-hl-title[data-title="Vista"]'));
+    tabs.find(x => x.dataset.panel === 'passport').click(); await wait(5);
+    check('Passaporto: un timbro per paese', vm.querySelectorAll('.vtr-stamp').length === 2);
+    vm.querySelector('.vtr-stamp')?.click();
+    check('...che apre le sue serie', (vm.querySelector('.vtr-stamps')?.closest('.stx-plate')?.querySelectorAll('.stx-drill-chip') || []).length >= 1);
+    tabs.find(x => x.dataset.panel === 'guess').click(); await wait(5);
+    const opts = [...vm.querySelectorAll('.vtr-guess-opt')];
+    check('Indovina: quattro risposte', opts.length === 4);
+    opts[0]?.click();
+    check('...una risposta rivela quella giusta', !!vm.querySelector('.vtr-guess-opt.is-right') && !!vm.querySelector('.vtr-guess-next'));
+    tabs[1].focus();
+    tabs[1].dispatchEvent(new w6.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    check('Vetrina: le frecce cambiano scheda', tabs[2].getAttribute('aria-selected') === 'true');
+    vm.remove();
+    check('chiusa la Vetrina non resta nulla in <body>', !doc.querySelector('.stx-tip') && !doc.querySelector('.vtr-modal'));
   };
 
   // [v16] La vetrina dell'ospite segue il file sul sito finche' l'ospite non
@@ -1254,34 +1522,38 @@ if (!jsdomOk) {
     const opaque = (tag) => ({ ok: false, type: 'opaque', status: 0, tag, clone() { return this; } });
     const ok = (body) => new Response(body, { status: 200 });
 
-    const FA   = 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/solid.min.css';
+    // [v23] Font e icone sono file del sito: ramo cache-first degli asset.
+    // Google Fonts e cdnjs non vengono piu' contattati.
+    const FA   = 'https://example.test/vendor/fontawesome/css/solid.min.css';
+    const WOFF = 'https://example.test/fonts/sora-latin.woff2';
     const FB   = 'https://www.gstatic.com/firebasejs/10.13.1/firebase-app-compat.js';
-    const GCSS = 'https://fonts.googleapis.com/css2?family=Sora:wght@400..800&display=swap';
-    const WOFF = 'https://fonts.gstatic.com/s/sora/v12/abc.woff2';
     const FS   = 'https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?x=1';
     const AUTH = 'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=k';
+    const settle = () => new Promise(r => setTimeout(r, 5));
 
-    net = async (req) => req.url === WOFF ? ok('font') : (req.url.includes('googleapis.com/') && !req.url.includes('fonts.') ? ok('api') : opaque('v1'));
-    await dispatch(FA); await dispatch(FB); await dispatch(GCSS); await dispatch(WOFF);
+    net = async (req) => req.url.startsWith('https://example.test/') ? ok('asset') : (req.url.includes('googleapis.com/') ? ok('api') : opaque('v1'));
+    await dispatch(FA); await dispatch(WOFF); await dispatch(FB);
     await dispatch(FS); await dispatch(AUTH);
-    check('Font Awesome (risposta opaca) finisce in cache', store.has(FA));
-    check('l\'SDK Firebase finisce in cache', store.has(FB));
-    check('il CSS di Google Fonts finisce in cache', store.has(GCSS));
+    await settle();
+    check('le icone (file del sito) finiscono in cache', store.has(FA));
     check('i file dei font finiscono in cache', store.has(WOFF));
+    check('l\'SDK Firebase finisce in cache', store.has(FB));
     check('Firestore resta fuori dalla cache', !store.has(FS));
     check('l\'autenticazione resta fuori dalla cache', !store.has(AUTH));
+    check('Google Fonts e cdnjs non sono piu\' asset fissati',
+      !/fonts\.googleapis\.com|fonts\.gstatic\.com|cdnjs\.cloudflare\.com/.test(sw.replace(/\/\/.*$/gm, '')));
 
     net = async () => { throw new Error('offline'); };
     const offFA = await dispatch(FA), offFB = await dispatch(FB);
-    check('offline: icone e SDK arrivano dalla cache', offFA?.tag === 'v1' && offFB?.tag === 'v1');
+    check('offline: icone e SDK arrivano dalla cache', !!offFA && offFA.status !== 504 && offFB?.tag === 'v1');
     const offFS = await dispatch(FS);
     check('offline: Firestore riceve un 503, non una copia vecchia', offFS?.status === 503);
 
-    // stale-while-revalidate: si serve la copia, intanto la si aggiorna
+    // stale-while-revalidate sull'SDK: si serve la copia, intanto la si aggiorna
     net = async () => opaque('v2');
-    const stale = await dispatch(FA);
+    const stale = await dispatch(FB);
     check('si serve subito la copia in cache', stale?.tag === 'v1');
-    check('...e intanto la cache si aggiorna', store.get(FA)?.tag === 'v2');
+    check('...e intanto la cache si aggiorna', store.get(FB)?.tag === 'v2');
 
     const other = 'https://www.gstatic.com/qualcosaltro.js';
     net = async () => opaque('x');
@@ -1680,6 +1952,7 @@ if (!jsdomOk) {
       .then(seasonRatingTest)
       .then(searchSectionsTest)
       .then(statsTest)
+      .then(v23Test)
       .then(seedRefreshTest)
       .then(serviceWorkerTest)
       .then(startupTest)
@@ -1689,7 +1962,7 @@ if (!jsdomOk) {
       .then(notifySwTest)
       .then(report, (e) => { check('test dinamici completati', false, e.message); report(); });
   }
-  return seedBootTest().then(seasonRatingTest).then(searchSectionsTest).then(statsTest).then(seedRefreshTest).then(serviceWorkerTest).then(startupTest)
+  return seedBootTest().then(seasonRatingTest).then(searchSectionsTest).then(statsTest).then(v23Test).then(seedRefreshTest).then(serviceWorkerTest).then(startupTest)
     .then(notifyEngineTest).then(notifyStateTest).then(notifyPageTest).then(notifySwTest)
     .then(report, (e) => { check('test dinamici completati', false, e.message); report(); });
 }
