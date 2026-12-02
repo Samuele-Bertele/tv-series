@@ -1,6 +1,17 @@
 // TVTRACKER — service worker
 // Va posizionato nella stessa cartella di index.html (la registrazione usa './sw.js')
 //
+// [v23] Vetrina (Rewind dell'anno con immagine da condividere, calendario,
+// linea del tempo, muro dei colori, costellazione degli attori, DNA dei gusti,
+// generi contro il pubblico, passaporto, indovina la serie); data di ogni
+// episodio spuntato; fine prevista e serie ferme in Riprendi da qui; tipo di
+// categoria scelto dal menu e non piu' dedotto dal nome; pannello dei dati
+// orfani; Statistiche come pulsante principale e Reset nel menu; form
+// "aggiungi a mano" chiuso; segnaposto per le locandine mancanti. Caratteri e
+// icone serviti dal sito (fonts/, vendor/fontawesome/): Google Fonts e cdnjs
+// non sono piu' contattati, e i file passano dal ramo cache-first come gli
+// altri asset. Nuovi file: fonts/*, vendor/fontawesome/*.
+//
 // [v22] Statistiche ridisegnate ("Osservatorio"): Nucleo con anello del tempo
 // e un raggio per serie (lettore al centro, frecce e Invio da tastiera, doppio
 // tocco su telefono), spettro dei voti e decenni a colonne che aprono le serie,
@@ -149,7 +160,7 @@
 // Ora l'HTML resta network-first (deve poter cambiare subito), mentre
 // styles.css e app.js passano dal ramo cache-first: si scaricano una volta sola
 // e cambiano solo quando cambia VERSION.
-const VERSION = 'v22';
+const VERSION = 'v23';
 const CACHE = `tvtracker-${VERSION}`;
 
 // [v18] Se notify-core.js manca (deploy incompleto) il worker deve comunque
@@ -217,11 +228,11 @@ const isDataFile = (url) => /\/data\/[^/]+\.json$/.test(url.pathname);
 // Costo noto: Chrome conteggia ogni risposta opaca con un'imbottitura di
 // qualche MB nella quota. Qui sono sei file, su una quota che e' una frazione
 // del disco.
+// [v23] Font e icone non arrivano piu' da Google Fonts e cdnjs: sono file del
+// sito e seguono il ramo cache-first degli asset. Resta fissato solo l'SDK
+// Firebase.
 const isPinnedAsset = (url) =>
-  url.hostname === 'fonts.googleapis.com'
-  || url.hostname === 'fonts.gstatic.com'
-  || url.hostname === 'cdnjs.cloudflare.com'
-  || (url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/'));
+  url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/');
 
 const cacheable = (res) => res && (res.ok || res.type === 'opaque');
 
