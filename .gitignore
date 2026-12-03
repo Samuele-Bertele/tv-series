@@ -24,3 +24,4 @@ data/*.json
 
 # [v25] Sorgenti grezzi e prompt delle immagini dei temi: non si pubblicano
 .asset-src/
+__pycache__/

@@ -1,0 +1,4 @@
+pillow>=10
+numpy
+playwright
+rembg[cpu]
