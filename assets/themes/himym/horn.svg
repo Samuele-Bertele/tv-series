@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 270 240" width="270" height="240">
+  <defs>
+    <linearGradient id="brass" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a9c8f5"/>
+      <stop offset=".35" stop-color="#5486d8"/>
+      <stop offset=".75" stop-color="#3561b4"/>
+      <stop offset="1" stop-color="#1f3f7a"/>
+    </linearGradient>
+    <linearGradient id="bell" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6e9ae2"/>
+      <stop offset=".6" stop-color="#3561b4"/>
+      <stop offset="1" stop-color="#1f3f7a"/>
+    </linearGradient>
+    <radialGradient id="mouth" cx=".45" cy=".45" r=".6">
+      <stop offset="0" stop-color="#0d1c3a"/>
+      <stop offset=".75" stop-color="#1a3466"/>
+      <stop offset="1" stop-color="#2f5aa8"/>
+    </radialGradient>
+  </defs>
+  <!-- chiodo e spago: appeso al muro come nell'appartamento -->
+  <path d="M118 14L72 66M118 14l40 50" stroke="#d8c3a0" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+  <circle cx="118" cy="13" r="5" fill="#8a7a62"/>
+  <circle cx="116.5" cy="11.5" r="1.8" fill="#e8dcc6"/>
+  <!-- ombra sul muro -->
+  <g opacity=".35" transform="translate(8 10)" fill="none" stroke="#000" stroke-width="11">
+    <circle cx="112" cy="128" r="68"/>
+  </g>
+  <!-- spire -->
+  <g fill="none" stroke-linecap="round">
+    <circle cx="112" cy="128" r="68" stroke="url(#brass)" stroke-width="11"/>
+    <circle cx="112" cy="128" r="68" stroke="#cfe0fb" stroke-opacity=".55" stroke-width="2" stroke-dasharray="90 340" stroke-dashoffset="-10"/>
+    <path d="M60 128a52 52 0 1 1 18 39" stroke="url(#brass)" stroke-width="9"/>
+    <path d="M70 112a44 44 0 0 1 60-30" stroke="#cfe0fb" stroke-opacity=".45" stroke-width="1.8"/>
+    <path d="M78 136a35 35 0 1 1 44 26" stroke="url(#brass)" stroke-width="7"/>
+    <!-- canneggio: dai pistoni esce verso sinistra, dove si suona -->
+    <path d="M98 104C76 104 56 114 38 132" stroke="url(#brass)" stroke-width="6"/>
+    <path d="M38 132l-12 10" stroke="#c7cfdb" stroke-width="4.5"/>
+  </g>
+  <!-- bocchino -->
+  <path d="M27 140c-5 2-9 8-5 11 3 3 8 0 9-5z" fill="#d9e1ec" stroke="#8a97a8"/>
+  <!-- pistoni rotativi -->
+  <g stroke="#1f3f7a" stroke-width="1.4">
+    <rect x="98" y="88" width="16" height="22" rx="4" fill="#c7cfdb"/>
+    <rect x="116" y="84" width="16" height="22" rx="4" fill="#c7cfdb"/>
+    <rect x="134" y="88" width="16" height="22" rx="4" fill="#c7cfdb"/>
+  </g>
+  <g fill="#f4f7fb" fill-opacity=".8">
+    <rect x="101" y="91" width="3" height="16" rx="1.5"/>
+    <rect x="119" y="87" width="3" height="16" rx="1.5"/>
+    <rect x="137" y="91" width="3" height="16" rx="1.5"/>
+  </g>
+  <!-- leve -->
+  <g stroke="#c7cfdb" stroke-width="3" stroke-linecap="round" fill="#e3e8ef">
+    <path d="M106 88l-8-14"/><path d="M124 84l-4-16"/><path d="M142 88l2-15"/>
+    <circle cx="97" cy="72" r="4.5"/><circle cx="119.5" cy="66" r="4.5"/><circle cx="144.5" cy="71" r="4.5"/>
+  </g>
+  <!-- padiglione -->
+  <path d="M168 150c18 6 34 14 46 26 9 9 18 22 22 34l-58 18c-3-14-10-26-20-36-6-6-13-10-20-13z" fill="url(#bell)"/>
+  <path d="M168 154c16 6 30 14 41 25" stroke="#cfe0fb" stroke-opacity=".6" stroke-width="2" fill="none" stroke-linecap="round"/>
+  <ellipse cx="208" cy="219" rx="34" ry="13" transform="rotate(-18 208 219)" fill="url(#mouth)" stroke="#9cc0f2" stroke-width="3"/>
+  <path d="M178 225c10 4 26 2 40-6" stroke="#cfe0fb" stroke-opacity=".5" stroke-width="1.6" fill="none"/>
+</svg>

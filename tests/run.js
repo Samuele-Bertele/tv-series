@@ -193,18 +193,23 @@ check('prefers-reduced-motion ancora rispettato', /@media \(prefers-reduced-moti
 check('combobox annunciato', /role="combobox"/.test(html));
 
 // ============================================================
-group('7b. Tema unico (scuro)');
+group('7b. Temi: tutti scuri (v25)');
 // ============================================================
-check('nessuna regola [data-theme="light"] nel CSS', !/\[data-theme/.test(css));
-check('nessun attributo data-theme scritto da app.js', !/data-theme/.test(appJs));
-check('applyTheme/initTheme/setupThemeToggle rimossi',
-  !/applyTheme|initTheme|setupThemeToggle/.test(appJs));
+// [v25] Fino alla v24 qui si controllava che di temi non ce ne fosse nessuno:
+// il tema chiaro era stato tolto per contrasti fino a 1,44:1. Ora ci sono i
+// temi delle serie, e la decisione che resta da proteggere e' quella: niente
+// tema chiaro, ogni tema e' scuro e passa AA (vedi 9i).
+const THEME_DIR = path.join(ROOT, 'themes');
+const themeFiles = fs.existsSync(THEME_DIR) ? fs.readdirSync(THEME_DIR).filter(f => f.endsWith('.css')) : [];
+const themeCss = Object.fromEntries(themeFiles.map(f => [f.replace(/\.css$/, ''), read(`themes/${f}`)]));
+check('nessun tema chiaro', ![css, ...Object.values(themeCss)].some(t => /\[data-theme="light"\]/.test(t)));
+check('styles.css non nomina nessun tema: il Noir sono i token di :root', !/\[data-theme=/.test(css));
 check('THEME_KEY rimosso', !/THEME_KEY/.test(appJs));
-check('pulsante di cambio tema rimosso dall\'HTML',
-  !/themeToggleBtn/.test(html) && !/theme-icon/.test(html));
-check('script inline pre-paint rimosso', !/prefers-color-scheme/.test(html));
+check('nessuno script che segue il chiaro/scuro di sistema', !/prefers-color-scheme/.test(html));
 check('color-scheme dichiarato solo dark', /content="dark"/.test(html));
-check('theme-color unico', (html.match(/name="theme-color"/g) || []).length === 1);
+check('ogni tema dichiara color-scheme: dark',
+  themeFiles.length > 0 && Object.values(themeCss).every(t => /color-scheme:\s*dark/.test(t)));
+check('theme-color unico', (html.match(/<meta name="theme-color"/g) || []).length === 1);
 check('i token di superficie restano', /--panel:/.test(css) && /--pop:/.test(css) && /--surface:/.test(css));
 
 // ============================================================
@@ -242,7 +247,7 @@ check('la libreria di partenza e\' versionata (.gitignore)',
   'senza l\'eccezione il file non viene pubblicato e il Reset da ospite non trova nulla');
 check('.gitignore presente', fs.existsSync(path.join(ROOT, '.gitignore')));
 check('package.json presente', fs.existsSync(path.join(ROOT, 'package.json')));
-check('VERSION del service worker incrementata', /const VERSION = 'v24'/.test(sw));
+check('VERSION del service worker incrementata', /const VERSION = 'v25'/.test(sw));
 // [v16] Caricando dall'interfaccia web di GitHub le cartelle si perdono: run.js
 // e index.js erano finiti alla radice e npm test non partiva piu'.
 check('i test stanno in tests/', fs.existsSync(path.join(ROOT, 'tests/run.js')) && !fs.existsSync(path.join(ROOT, 'run.js')));
@@ -667,6 +672,135 @@ group('9h. v24: piattaforme e serie in piu\' categorie (struttura)');
     && !/seenTitles/.test(appJs));
 }
 // ============================================================
+group('9i. v25: temi ispirati alle serie (struttura e contrasto)');
+// ============================================================
+// Il registro dei temi e' un array di soli letterali: si legge com'e' scritto.
+let THEMES_SRC = null;
+try {
+  const m = appJs.match(/const THEMES = (\[[\s\S]*?\n\]);/);
+  THEMES_SRC = m ? new Function(`return ${m[1]}`)() : null;
+} catch (e) { THEMES_SRC = null; }
+check('registro THEMES leggibile', Array.isArray(THEMES_SRC) && THEMES_SRC.length >= 3);
+const readyThemes = (THEMES_SRC || []).filter(t => t.ready);
+check('il Noir e\' il primo tema e il ripiego', THEMES_SRC?.[0]?.id === 'noir' && /const THEME_DEFAULT = 'noir'/.test(appJs));
+check('Dexter e How I Met Your Mother sono pronti',
+  ['dexter', 'himym'].every(id => readyThemes.some(t => t.id === id)));
+check('ogni tema pronto ha la sua anteprima',
+  readyThemes.every(t => fs.existsSync(path.join(ROOT, `assets/themes/${t.id}/preview.svg`))));
+check('ogni tema pronto (tranne il Noir) ha il suo foglio',
+  readyThemes.filter(t => t.id !== 'noir').every(t => themeCss[t.id]));
+check('nessun foglio di tema senza voce nel registro',
+  Object.keys(themeCss).every(id => (THEMES_SRC || []).some(t => t.id === id)));
+const allTmdb = (THEMES_SRC || []).flatMap(t => t.tmdb || []);
+check('una serie apre al massimo un tema', new Set(allTmdb).size === allTmdb.length);
+check('tema automatico: Dexter 1405 e HIMYM 1100',
+  (THEMES_SRC || []).find(t => t.id === 'dexter')?.tmdb.includes(1405)
+  && (THEMES_SRC || []).find(t => t.id === 'himym')?.tmdb.includes(1100));
+
+// Il contratto dei token: tutto cio' che il Noir definisce come colore, ogni
+// tema lo ridefinisce. I derivati (--accent-glow, --gold-glow) vanno riscritti
+// anche loro: una var() dentro un token si risolve dove il token e' dichiarato,
+// quindi nella scheda col tema della serie resterebbero quelli dell'app.
+const THEME_TOKENS = ['--bg', '--bg-soft', '--bg-card', '--accent', '--accent-hover', '--accent-light', '--accent-dark',
+  '--accent-rgb', '--accent-glow', '--accent-text', '--on-accent', '--gold', '--gold-dark', '--gold-light', '--gold-rgb',
+  '--gold-glow', '--gold-text', '--gold-text-soft', '--text', '--text-muted', '--info', '--info-deep', '--info-rgb',
+  '--rec', '--rec-strong', '--rec-rgb', '--panel', '--panel-modal', '--panel-nav', '--panel-border',
+  '--panel-border-strong', '--pop', '--pop-alt', '--pop-border', '--pop-border-soft', '--panel-solid',
+  '--panel-solid-rgb', '--row-hover', '--legend-panel', '--legend-title-color', '--skeleton-a', '--skeleton-b',
+  '--scrollbar', '--card-glow', '--hero-filter', '--modal-art-0', '--modal-art-1', '--modal-art-2'];
+const hexLum = (h) => {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
+    .map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const ratio = (a, b) => { const [x, y] = [hexLum(a), hexLum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const rgbOf = (h) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(', ');
+const PAIRS = [
+  ['--text', '--bg', 4.5], ['--text', '--bg-card', 4.5], ['--text', '--pop', 4.5],
+  ['--text-muted', '--bg', 4.5], ['--text-muted', '--bg-card', 4.5], ['--text-muted', '--pop', 4.5],
+  ['--accent-text', '--bg', 4.5], ['--accent-text', '--bg-card', 4.5], ['--accent-text', '--pop', 4.5],
+  ['--gold-text', '--bg', 4.5], ['--gold-text', '--bg-card', 4.5], ['--gold-text-soft', '--pop', 4.5],
+  ['--info', '--bg-card', 4.5], ['--rec', '--bg-card', 4.5],
+  ['--on-accent', '--accent', 4.5], ['--accent', '--bg', 3],
+];
+for (const [id, text] of Object.entries(themeCss)) {
+  const block = (text.match(new RegExp(`\\[data-theme="${id}"\\]\\s*\\{([^}]*)\\}`)) || [])[1] || '';
+  const tok = Object.fromEntries([...block.matchAll(/(--[a-z0-9-]+):\s*([^;]+);/g)].map(m => [m[1], m[2].trim()]));
+  const missing = THEME_TOKENS.filter(k => !(k in tok));
+  check(`${id}: definisce tutti i token del contratto`, missing.length === 0, missing.join(', '));
+  const isHex = (k) => /^#[0-9a-f]{6}$/i.test(tok[k] || '');
+  check(`${id}: e' un tema scuro`, isHex('--bg') && hexLum(tok['--bg']) < 0.03);
+  const fails = PAIRS.filter(([a, b]) => isHex(a) && isHex(b)).filter(([a, b, min]) => ratio(tok[a], tok[b]) < min)
+    .map(([a, b, min]) => `${a} su ${b} ${ratio(tok[a], tok[b]).toFixed(2)}:1 (serve ${min})`);
+  const unchecked = PAIRS.filter(([a, b]) => !isHex(a) || !isHex(b)).map(([a, b]) => `${a}/${b}`);
+  check(`${id}: ogni coppia testo/fondo passa AA`, fails.length === 0 && unchecked.length === 0, [...fails, ...unchecked].join('; '));
+  check(`${id}: le terne RGB corrispondono ai colori`,
+    ['accent', 'gold', 'panel-solid'].every(k => isHex(`--${k}`) && (tok[`--${k}-rgb`] || '').replace(/\s+/g, ' ') === rgbOf(tok[`--${k}`])));
+  // Fuori dal blocco dei token solo @keyframes e il @scope con il limite: una
+  // regola libera finirebbe anche dentro la scheda con il tema di un'altra serie.
+  const outer = text.replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(new RegExp(`\\[data-theme="${id}"\\]\\s*\\{[^}]*\\}`), '')
+    .replace(/@keyframes [\w-]+\s*\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '');
+  const scopeOpen = outer.indexOf(`@scope ([data-theme="${id}"]) to (:scope [data-theme]) {`);
+  check(`${id}: ornamenti dentro @scope con il limite`, scopeOpen >= 0 && outer.slice(0, scopeOpen).trim() === '');
+  const frames = [...text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/@keyframes ([\w-]+)/g)].map(m => m[1]);
+  const prefix = frames[0]?.split('-')[0];
+  check(`${id}: @keyframes con un prefisso suo`, frames.every(f => f.startsWith(`${prefix}-`))
+    && Object.entries(themeCss).filter(([other]) => other !== id).every(([, t]) => !new RegExp(`@keyframes ${prefix}-`).test(t)));
+  const urls = [...text.matchAll(/url\(([^)]+)\)/g)].map(m => m[1].replace(/['"]/g, ''));
+  const broken = urls.filter(u => !fs.existsSync(path.join(THEME_DIR, u)));
+  check(`${id}: ogni illustrazione esiste`, urls.length > 0 && broken.length === 0, broken.join(', '));
+  check(`${id}: il FAB cambia glifo restando nel set di icone`, /\.rating-fab \.fa-star::before \{ content: "\\f[0-9a-f]{3}"; \}/.test(text));
+  check(`${id}: movimento ridotto coperto dalla regola generale (niente !important nelle animazioni)`, !/animation[^;]*!important/.test(text));
+}
+
+// [v25] Standard degli asset dei temi (skill tvtracker-theme-assets, par. 7)
+const ASSET_DIR = path.join(ROOT, 'assets/themes');
+const dirSize = (d) => fs.existsSync(d) ? fs.readdirSync(d).reduce((n, f) => n + fs.statSync(path.join(d, f)).size, 0) : 0;
+for (const id of Object.keys(themeCss)) {
+  const kb = Math.round(dirSize(path.join(ASSET_DIR, id)) / 1024);
+  check(`${id}: immagini entro 400 KB`, kb <= 400, `${kb} KB`);
+  const manifestPath = path.join(ASSET_DIR, id, 'manifest.json');
+  if (fs.existsSync(manifestPath)) {
+    const man = readJson(manifestPath);
+    const files = (man?.assets || []).flatMap(a => a.files || []);
+    check(`${id}: ogni file del manifest esiste`, man && files.every(f => fs.existsSync(path.join(ASSET_DIR, id, f))));
+  }
+  check(`${id}: nessun URL assoluto verso gli asset`, !/url\(\s*["']?\//.test(themeCss[id]));
+  check(`${id}: regola di movimento ridotto per le sue animazioni`, /@media \(prefers-reduced-motion: reduce\)/.test(themeCss[id]));
+}
+check('livelli decorativi non cliccabili', /\.theme-scene \{[^}]*pointer-events: none/.test(css) && /\.theme-decor \{[^}]*pointer-events: none/.test(css));
+check('immagini dei temi solo sotto assets/themes/', !fs.readdirSync(THEME_DIR).some(f => fs.statSync(path.join(THEME_DIR, f)).isDirectory()));
+check('service worker: cache dei temi a parte, limitata, nessuna precache',
+  /const THEME_CACHE = `tvtracker-themes-\$\{VERSION\}`/.test(sw) && /THEME_CACHE_MAX/.test(sw) && !/addAll\(/.test(sw));
+check('.asset-src fuori dal repository', /^\.asset-src\/$/m.test(gitignore));
+
+// Il motore
+check('foglio del tema caricato su richiesta', /const ensureThemeCss = /.test(appJs) && /themes\/\$\{id\}\.css/.test(appJs));
+check('script prima del primo disegno, con la stessa versione del service worker',
+  /tvtracker-theme-boot/.test(html) && new RegExp(`themes/' \\+ m\\[1\\] \\+ '\\.css\\?v=${(sw.match(/const VERSION = 'v(\d+)'/) || [])[1]}`).test(html));
+check('lo script dell\'<head> accetta solo lettere minuscole come id', /\/\^\(\[a-z\]\{2,20\}\)/.test(html));
+check('applyScope carica il tema dello scomparto', /applyScope = \(scope\) => \{[\s\S]{0,2600}loadPrefs\(\);\s*\n\s*applyActiveTheme\(\);/.test(appJs));
+check('preferenze per identita\'', /scopedKey\('prefs'\)/.test(appJs) && /scopedKey\('prefs-ts'\)/.test(appJs));
+check('documento prefs fra quelli dell\'utente', /prefs: col\.doc\('prefs'\)/.test(appJs));
+check('regole Firestore: prefs ammesso, stessa forma degli altri',
+  (rules.match(/docId in \['shows', 'ratings', 'watchdata', 'prefs'\]/g) || []).length === 2);
+check('listener del tema chiuso al cambio d\'identita\'', /if \(unsubPrefs\)/.test(appJs));
+check('un tema non sincronizzato non accende l\'errore della libreria',
+  /const savePrefs = [\s\S]{0,700}catch \(e\) \{\s*\n\s*console\.warn/.test(appJs) && !/const savePrefs = [\s\S]{0,700}updateSyncStatus\('error'\)/.test(appJs));
+check('eliminazione dell\'account: il tema non la blocca', /prefsDocRef\?\.delete\(\)\.catch\(\(\) => \{\}\)/.test(appJs));
+check('backup: esporta il tema', /watch: watchData,\s*\n\s*\/\/[^\n]*\n\s*prefs: themePrefs,/.test(appJs));
+check('backup: il tema si prende solo sostituendo', /importReplace[\s\S]{0,300}if \(prefs\) \{ themePrefs = prefs;/.test(appJs));
+check('voce "Tema" nel menu ⋮', /label: 'Tema', hint: themeById\(themePrefs\.theme\)\.name, onSelect: openThemePanel/.test(appJs));
+check('la scheda della serie prende il suo tema', /applySeriesTheme\(modal, knownId\)/.test(appJs));
+check('il menu flottante segue il tema della scheda', /closest\('\.series-themed'\)\?\.dataset\.theme/.test(appJs));
+check('testo sulle locandine: --on-image, non --on-accent',
+  /--on-image:\s*#ffffff/.test(css) && /\.show-title \{[\s\S]{0,200}color: var\(--on-image\)/.test(css));
+check('pulsanti pieni: testo da --on-accent, non bianco fisso',
+  /\.btn-primary \{[\s\S]{0,160}color: var\(--on-accent\)/.test(css) && /\.rating-fab \{[\s\S]{0,400}color: var\(--on-accent\)/.test(css));
+check('cookie.html elenca le chiavi del tema', /tvtracker-theme-boot/.test(read('cookie.html')) && /:prefs/.test(read('cookie.html')));
+
+// ============================================================
 group('9e. Avvio e dati aggiornati (v17)');
 // ============================================================
 {
@@ -714,7 +848,7 @@ group('9f. Notifiche (struttura, v18)');
   check('il service worker importa lo stesso motore, senza poter fallire',
     /try \{ importScripts\('\.\/notify-core\.js'\); \} catch/.test(sw));
   check('il cambio di VERSION non cancella lo stato delle notifiche',
-    /keys\.filter\(k => k !== CACHE && k !== NOTIFY_CACHE\)/.test(sw));
+    /keys\.filter\(k => k !== CACHE && (k !== THEME_CACHE && )?k !== NOTIFY_CACHE\)/.test(sw));
   check('controllo ad app chiusa con periodicsync', /addEventListener\('periodicsync'/.test(sw) && /runInBackground\(self\)/.test(sw));
   check('il motore non usa localStorage (il service worker non lo vede)',
     core && !/\blocalStorage\s*[.[]/.test(core.replace(/\/\/.*$/gm, '')));
@@ -747,7 +881,7 @@ if (!jsdomOk) {
   const { JSDOM } = require('jsdom');
 
   const authCallbacks = [];
-  const writes = { shows: [], ratings: [], watch: [] };
+  const writes = { shows: [], ratings: [], watch: [], prefs: [] };
   const makeDoc = (bucket) => ({
     get: async () => ({ exists: true, data: () => ({ data: [], ts: 1 }) }),
     set: async (payload) => { writes[bucket].push(payload); },
@@ -763,7 +897,7 @@ if (!jsdomOk) {
   w.firebase = {
     initializeApp: () => {},
     firestore: Object.assign(() => ({
-      collection: () => ({ doc: () => ({ collection: () => ({ doc: (id) => makeDoc(id === 'shows' ? 'shows' : id === 'ratings' ? 'ratings' : 'watch') }) }) }),
+      collection: () => ({ doc: () => ({ collection: () => ({ doc: (id) => makeDoc(id === 'shows' ? 'shows' : id === 'ratings' ? 'ratings' : id === 'prefs' ? 'prefs' : 'watch') }) }) }),
     }), { FieldValue: { serverTimestamp: () => 'TS' } }),
     auth: Object.assign(() => ({
       onAuthStateChanged: (cb) => { authCallbacks.push(cb); },
@@ -2086,6 +2220,103 @@ if (!jsdomOk) {
     check('periodicsync: giro avviato (senza libreria, si ferma subito)', out?.skipped === 'empty', JSON.stringify(out));
   };
 
+  // [v25] Temi: applicazione, cambio, ritorno al Noir, pannello, tema
+  // automatico nella scheda di una serie, backup.
+  const themesTest = async () => {
+    group('10e. Temi ispirati alle serie in jsdom (v25)');
+    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+    const boot = async (storage = {}) => {
+      const d = new JSDOM(html, { runScripts: 'outside-only', url: 'https://example.test/' });
+      const win = d.window;
+      win.firebase = undefined;
+      win.fetch = async () => ({ ok: false, status: 503, json: async () => ({}), text: async () => '' });
+      win.matchMedia = () => ({ matches: false, addEventListener: () => {} });
+      win.IntersectionObserver = function () { this.observe = () => {}; this.disconnect = () => {}; };
+      win.requestAnimationFrame = (fn) => setTimeout(fn, 0);
+      win.localStorage.setItem('tvtracker:guest:data', JSON.stringify([{ name: 'Sto guardando', shows: [{ title: 'Dexter', tmdbId: 1405 }] }]));
+      win.localStorage.setItem('tvtracker:guest:data-ts', '1');
+      win.localStorage.setItem('tvtracker:guest:migrated', '1');
+      for (const [k, v] of Object.entries(storage)) win.localStorage.setItem(k, v);
+      win.eval(appJs + `\n;window.__t = { themeCopy, setTheme, setAutoTheme, applySeriesTheme, openThemePanel, buildActionsMenuItems, normalizeImport, normalizePrefs };`);
+      await wait(200);
+      return win;
+    };
+    try {
+      const w1 = await boot({ 'tvtracker:guest:prefs': JSON.stringify({ theme: 'dexter', autoTheme: true }) });
+      const doc1 = w1.document;
+      check('avvio col tema dello scomparto', doc1.documentElement.getAttribute('data-theme') === 'dexter');
+      check('...il suo foglio entra nella pagina', !!doc1.getElementById('theme-css-dexter'));
+      check('...scena di fondo dietro tutto, nascosta agli screen reader',
+        !!doc1.querySelector('body > .theme-scene[aria-hidden="true"] .ts-plastic'));
+      check('...colate e oggetti nella barra', !!doc1.querySelector('.top-bar > .td-drips') && !!doc1.querySelector('.top-bar > .td-knife'));
+      check('...motto sotto il titolo', doc1.querySelector('.theme-motto')?.textContent === 'Ogni serie lascia una traccia.');
+      check('...specchio per lo script dell\'<head>', /^dexter/.test(w1.localStorage.getItem('tvtracker-theme-boot') || ''));
+      check('...testi del tema negli stati vuoti', w1.__t.themeCopy('emptyTitle', 'x') === 'Nessun vetrino in questa scatola');
+
+      await w1.__t.setTheme('himym');
+      check('cambio tema: attributo aggiornato', doc1.documentElement.getAttribute('data-theme') === 'himym');
+      check('cambio tema: gli oggetti del tema di prima spariscono',
+        !doc1.querySelector('.td-drips') && !!doc1.querySelector('.top-bar > .td-horn') && !!doc1.querySelector('.site-footer > .td-shelf'));
+      check('cambio tema: un solo motto', doc1.querySelectorAll('.theme-motto').length === 1);
+      const saved = JSON.parse(w1.localStorage.getItem('tvtracker:guest:prefs') || '{}');
+      check('cambio tema: salvato nello scomparto con il suo timestamp',
+        saved.theme === 'himym' && Number(w1.localStorage.getItem('tvtracker:guest:prefs-ts')) > 0);
+
+      await w1.__t.setTheme('noir');
+      check('ritorno al Noir: nessun attributo, nessuna scena, nessun oggetto',
+        !doc1.documentElement.hasAttribute('data-theme') && !doc1.querySelector('.theme-scene, .theme-decor, .theme-motto'));
+      check('ritorno al Noir: lo specchio dice noir', /^noir/.test(w1.localStorage.getItem('tvtracker-theme-boot') || ''));
+
+      // Tema automatico nella scheda
+      const auto = (tmdbId) => { const m = doc1.createElement('div'); w1.__t.applySeriesTheme(m, tmdbId); return m.dataset.theme || ''; };
+      check('scheda di Dexter: tema Dexter anche con l\'app in Noir', auto(1405) === 'dexter');
+      check('scheda di uno spin-off: stesso tema', auto(131927) === 'dexter');
+      check('scheda di una serie senza tema: niente', auto(999999) === '');
+      check('scheda di una serie con tema non ancora pronto: niente', auto(2288) === '');
+      await w1.__t.setAutoTheme(false);
+      check('opzione spenta: la scheda resta col tema dell\'app', auto(1405) === '');
+      await w1.__t.setAutoTheme(true); await w1.__t.setTheme('dexter');
+      check('con l\'app gia\' in Dexter non serve un secondo attributo', auto(1405) === '');
+
+      // Pannello
+      w1.__t.openThemePanel();
+      const panel = doc1.querySelector('.theme-modal');
+      const radios = panel ? [...panel.querySelectorAll('input[name="tvtheme"]')] : [];
+      check('pannello: un radio per ogni tema pronto, quello attivo selezionato',
+        radios.length === readyThemes.length && radios.find(r => r.checked)?.value === 'dexter');
+      check('pannello: i temi in arrivo sono elencati, non selezionabili',
+        /In arrivo: .*Prison Break/.test(panel?.querySelector('.theme-upcoming')?.textContent || '')
+        && !radios.some(r => r.value === 'prison'));
+      check('pannello: le anteprime sono decorative', [...(panel?.querySelectorAll('.theme-tile-art') || [])].every(i => i.getAttribute('alt') === ''));
+      const himymRadio = radios.find(r => r.value === 'himym');
+      if (himymRadio) { himymRadio.checked = true; himymRadio.dispatchEvent(new w1.Event('change')); }
+      await wait(30);
+      check('pannello: scegliere un tema lo applica subito', doc1.documentElement.getAttribute('data-theme') === 'himym');
+      const sw2 = panel?.querySelector('#themeAutoSwitch');
+      sw2?.click();
+      await wait(30);
+      check('pannello: l\'interruttore spegne il tema automatico',
+        sw2?.getAttribute('aria-checked') === 'false' && JSON.parse(w1.localStorage.getItem('tvtracker:guest:prefs')).autoTheme === false);
+      check('menu ⋮: voce Tema con il nome del tema attuale',
+        w1.__t.buildActionsMenuItems().some(i => i.label === 'Tema' && i.hint === 'How I Met Your Mother'));
+
+      // Backup
+      const imported = w1.__t.normalizeImport({ data: [{ name: 'X', shows: [] }], prefs: { theme: 'dexter', autoTheme: false } }).prefs;
+      check('backup: il tema si legge dal file', imported?.theme === 'dexter' && imported?.autoTheme === false);
+      const junk = w1.__t.normalizePrefs({ theme: '<img src=x>', autoTheme: 'si' });
+      check('backup: un tema non valido torna al Noir', junk.theme === 'noir' && junk.autoTheme === true);
+
+      // Un tema non ancora pronto su questo dispositivo (arrivato da una
+      // versione piu' nuova) si mostra come Noir ma non si cancella.
+      const w2 = await boot({ 'tvtracker:guest:prefs': JSON.stringify({ theme: 'rick', autoTheme: true }) });
+      check('tema sconosciuto: si vede il Noir', !w2.document.documentElement.hasAttribute('data-theme'));
+      check('tema sconosciuto: la scelta resta salvata', JSON.parse(w2.localStorage.getItem('tvtracker:guest:prefs')).theme === 'rick');
+
+      const w3 = await boot();
+      check('nessuna scelta: Noir, nessuna scena', !w3.document.documentElement.hasAttribute('data-theme') && !w3.document.querySelector('.theme-scene'));
+    } catch (e) { check('test dei temi completato', false, e.message); }
+  };
+
   // Login: lo scomparto deve cambiare e il timestamp ripartire da zero.
   if (authCallbacks.length) {
     const before = ls.getItem('tvtracker:guest:data');
@@ -2111,10 +2342,11 @@ if (!jsdomOk) {
       .then(notifyStateTest)
       .then(notifyPageTest)
       .then(notifySwTest)
+      .then(themesTest)
       .then(report, (e) => { check('test dinamici completati', false, e.message); report(); });
   }
   return seedBootTest().then(seasonRatingTest).then(searchSectionsTest).then(statsTest).then(v23Test).then(v24Test).then(seedRefreshTest).then(serviceWorkerTest).then(startupTest)
-    .then(notifyEngineTest).then(notifyStateTest).then(notifyPageTest).then(notifySwTest)
+    .then(notifyEngineTest).then(notifyStateTest).then(notifyPageTest).then(notifySwTest).then(themesTest)
     .then(report, (e) => { check('test dinamici completati', false, e.message); report(); });
 }
 

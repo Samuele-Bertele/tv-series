@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 96" width="300" height="96">
+  <defs>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e3f7f9" stop-opacity=".34"/>
+      <stop offset=".5" stop-color="#bfe6ea" stop-opacity=".13"/>
+      <stop offset="1" stop-color="#e3f7f9" stop-opacity=".26"/>
+    </linearGradient>
+    <radialGradient id="blood" cx=".42" cy=".4" r=".65">
+      <stop offset="0" stop-color="#b3121f"/>
+      <stop offset=".65" stop-color="#7d0a12"/>
+      <stop offset="1" stop-color="#55060e"/>
+    </radialGradient>
+  </defs>
+  <rect x="7" y="11" width="289" height="81" rx="4" fill="#000" fill-opacity=".4"/>
+  <rect x="2" y="5" width="289" height="81" rx="4" fill="url(#glass)" stroke="#e6fbff" stroke-opacity=".6" stroke-width="1.4"/>
+  <rect x="2" y="5" width="72" height="81" rx="4" fill="#eef3f2" fill-opacity=".82"/>
+  <g fill="none" stroke="#1d2427" stroke-opacity=".78" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 26c3-6 6 5 9 0s6 5 9 0 6 5 9 0 6 5 9 0 5 4 8 1"/>
+    <path d="M12 40c3-5 6 4 9 0s6 4 9 0 6 4 9 0"/>
+    <path d="M13 58l4-8 3 8m-6-3h5M26 50v8m0-8c4 0 5 2 5 4s-2 4-5 4M36 58l6-8m-6 0l6 8"/>
+  </g>
+  <path d="M12 72h50" stroke="#b3121f" stroke-opacity=".75" stroke-width="2.2" stroke-linecap="round"/>
+  <rect x="122" y="15" width="118" height="61" rx="1.5" fill="#e3f7f9" fill-opacity=".07" stroke="#e6fbff" stroke-opacity=".32" stroke-width="1"/>
+  <path fill="url(#blood)" d="M151 45c-2-14 15-22 31-21 16 1 28 9 26 22-1 12-12 20-28 20-14 1-27-6-29-21z"/>
+  <path fill="#7d0a12" d="M206 43c16-2 28 2 34 4-8 2-20 4-34 2z"/>
+  <circle cx="246" cy="47" r="2.4" fill="#7d0a12"/>
+  <circle cx="160" cy="63" r="2" fill="#7d0a12"/>
+  <ellipse cx="170" cy="35" rx="7" ry="4" fill="#ff9aa0" fill-opacity=".35" transform="rotate(-18 170 35)"/>
+  <path d="M8 9h278" stroke="#fff" stroke-opacity=".6" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M96 82l34-74" stroke="#fff" stroke-opacity=".1" stroke-width="12"/>
+  <path d="M118 82l34-74" stroke="#fff" stroke-opacity=".06" stroke-width="5"/>
+</svg>

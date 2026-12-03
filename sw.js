@@ -1,6 +1,18 @@
 // TVTRACKER — service worker
 // Va posizionato nella stessa cartella di index.html (la registrazione usa './sw.js')
 //
+// [v25] Temi ispirati alle serie, oltre al Noir: Dexter (teli di plastica,
+// colate di sangue che scendono dalla barra, vetrino e coltello, segnaprove
+// gialli sulle categorie, rotolo degli attrezzi) e How I Met Your Mother
+// (New York di notte, corno francese blu appeso, corrimano d'ottone,
+// lavagnette, sottobicchieri, mensola con gli oggetti dei protagonisti).
+// Scelta dal menu ⋮ > Tema, per account (documento Firestore prefs) e nel
+// backup; la scheda di una serie con un tema si apre con quel tema. I fogli
+// (themes/<id>.css) e le immagini (assets/themes/<id>/) hanno una cache
+// runtime loro, tvtracker-themes-<VERSION>, cache-first e limitata a 80 voci. Cambiati app.js, styles.css, index.html,
+// firestore.rules, cookie.html, privacy.html, README.md, tests/run.js; nuova
+// cartella themes/.
+//
 // [v24] Filtro per piattaforma sotto la ricerca (Netflix, Disney+, Prime
 // Video, Paramount+, HBO Max, NOW, piu' Apple TV, RaiPlay e Crunchyroll quando
 // servono): dati JustWatch che arrivano con i dettagli TMDB. Statistiche: una
@@ -167,8 +179,14 @@
 // Ora l'HTML resta network-first (deve poter cambiare subito), mentre
 // styles.css e app.js passano dal ramo cache-first: si scaricano una volta sola
 // e cambiano solo quando cambia VERSION.
-const VERSION = 'v24';
+const VERSION = 'v25';
 const CACHE = `tvtracker-${VERSION}`;
+// [v25] Fogli e immagini dei temi in una cache a parte: si riempie solo con il
+// tema che si usa davvero (niente precache di tutti i temi) e non cresce oltre
+// THEME_CACHE_MAX voci. Versionata come l'altra: un'immagine ritoccata con lo
+// stesso nome arriva al cambio di VERSION.
+const THEME_CACHE = `tvtracker-themes-${VERSION}`;
+const THEME_CACHE_MAX = 80;
 
 // [v18] Se notify-core.js manca (deploy incompleto) il worker deve comunque
 // partire: offline e cache contano piu' delle notifiche.
@@ -186,7 +204,7 @@ self.addEventListener('install', () => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== NOTIFY_CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== THEME_CACHE && k !== NOTIFY_CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -242,6 +260,14 @@ const isPinnedAsset = (url) =>
   url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/');
 
 const cacheable = (res) => res && (res.ok || res.type === 'opaque');
+
+const isThemeAsset = (url) => (!self.location || url.origin === self.location.origin) && /\/(assets\/)?themes\//.test(url.pathname);
+const trimThemeCache = async () => {
+  const cache = await caches.open(THEME_CACHE);
+  const keys = await cache.keys();
+  // L'ordine delle chiavi e' quello d'inserimento: si buttano le piu' vecchie.
+  await Promise.all(keys.slice(0, Math.max(0, keys.length - THEME_CACHE_MAX)).map(k => cache.delete(k)));
+};
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;
@@ -308,6 +334,23 @@ self.addEventListener('fetch', (e) => {
             headers: { 'Content-Type': 'text/plain; charset=utf-8' }
           });
         })
+    );
+    return;
+  }
+
+  // 1b) [v25] Temi: cache-first nella cache dei temi.
+  if (isThemeAsset(url)) {
+    e.respondWith(
+      caches.open(THEME_CACHE).then(cache => cache.match(req).then(cached => {
+        if (cached) return cached;
+        return fetch(req).then(res => {
+          if (res.ok) {
+            const clone = res.clone();
+            e.waitUntil(cache.put(req, clone).then(trimThemeCache));
+          }
+          return res;
+        }).catch(() => new Response('', { status: 504, statusText: 'Offline' }));
+      }))
     );
     return;
   }

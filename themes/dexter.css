@@ -1,0 +1,268 @@
+/* =====================================================================
+   TVTRACKER — tema DEXTER: la stanza della plastica
+   ---------------------------------------------------------------------
+   Il laboratorio della scientifica di Miami di notte (blu-nero freddo), il
+   sangue fresco come accento, il verde acqua della baia come secondo colore
+   (al posto dell'oro delle epopee). Gli oggetti: teli di plastica, colate di
+   sangue, vetrini con la goccia, il coltello, il rotolo degli attrezzi, la
+   scatola dei vetrini (le epopee sono i trofei), i segnaprove gialli.
+
+   Regole della casa (vedi styles.css, [v25] TEMI):
+   - i token stanno in [data-theme="dexter"] e valgono anche per la scheda
+     di una serie Dexter aperta con un altro tema (tema automatico);
+   - gli ornamenti stanno nel @scope qui sotto, che si ferma davanti a un
+     altro [data-theme]: niente coltelli dentro la scheda di HIMYM;
+   - ogni coppia testo/fondo passa AA (lo controlla tests/run.js).
+   ===================================================================== */
+
+[data-theme="dexter"] {
+  color-scheme: dark;
+  --bg: #0c1114;
+  --bg-soft: #10171a;
+  --bg-card: #141b1f;
+
+  /* sangue: fresco (accento), rappreso (scuro) */
+  --accent: #c3121f;
+  --accent-hover: #d81c2a;
+  --accent-light: #e0353f;
+  --accent-dark: #7d0a12;
+  --accent-rgb: 195, 18, 31;
+  --accent-glow: rgba(195, 18, 31, 0.34);
+  --accent-text: #ff5a63;
+  --on-accent: #ffffff;
+
+  /* il verde acqua della baia di Miami prende il posto dell'oro */
+  --gold: #6cc3c1;
+  --gold-dark: #3f8f8d;
+  --gold-light: #a6e0de;
+  --gold-rgb: 108, 195, 193;
+  --gold-glow: rgba(108, 195, 193, 0.3);
+  --gold-text: #6cc3c1;
+  --gold-text-soft: #5fb0ae;
+
+  --text: #e6ecee;
+  --text-muted: #8f9ca1;
+
+  --info: #b3c3c9;
+  --info-deep: #7a8b91;
+  --info-rgb: 179, 195, 201;
+  --rec: #c4bcbf;
+  --rec-strong: #ebe4e6;
+  --rec-rgb: 196, 188, 191;
+
+  --panel: linear-gradient(135deg, #10171a 0%, #141c20 100%);
+  --panel-modal: linear-gradient(135deg, #141c20 0%, #0b1013 100%);
+  --panel-nav: linear-gradient(180deg, #121a1e 0%, #0b1013 100%);
+  --panel-border: #1d282d;
+  --panel-border-strong: #233137;
+  --pop: #172024;
+  --pop-alt: #141c20;
+  --pop-border: #2c3b41;
+  --pop-border-soft: #263338;
+  --panel-solid: #11181b;
+  --panel-solid-rgb: 17, 24, 27;
+
+  --row-hover: rgba(195, 18, 31, 0.08);
+  --legend-panel: linear-gradient(160deg, #0e1c1c 0%, #0a1414 60%, #0e1c1c 100%);
+  --legend-title-color: #ffffff;
+  --skeleton-a: #141c20;
+  --skeleton-b: #1e2a2f;
+  --scrollbar: #4a121a;
+  --card-glow: 195, 18, 31;
+
+  /* il mosaico dell'intestazione come una foto della scientifica: freddo */
+  --hero-opacity: 0.78;
+  --hero-filter: blur(18px) saturate(0.55) brightness(0.5) contrast(1.1);
+  --modal-art-0: rgba(20, 28, 32, 0);
+  --modal-art-1: rgba(20, 28, 32, 0.76);
+  --modal-art-2: #141c20;
+}
+
+/* nomi con prefisso dx-: i @keyframes non hanno ambito */
+@keyframes dx-drip { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes dx-fall {
+  0%   { opacity: 0; transform: translate(-50%, -4px) scale(0.3); }
+  18%  { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  70%  { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, 150px) scale(0.85, 1.15); }
+}
+@keyframes dx-settle { from { opacity: 0; transform: translateY(-10px) rotate(var(--r, 0deg)); } to { opacity: 1; transform: rotate(var(--r, 0deg)); } }
+
+@scope ([data-theme="dexter"]) to (:scope [data-theme]) {
+
+  ::selection { background: rgba(195, 18, 31, 0.6); color: #ffffff; }
+
+  /* ---------- scena: la stanza avvolta nella plastica ---------- */
+  .ts-plastic {
+    background-image: url(../assets/themes/dexter/plastic.svg);
+    background-size: 100% 100%;
+    opacity: 0.5;
+  }
+  /* i fili dell'analisi delle macchie, sul muro a destra */
+  .ts-strings {
+    background-image: url(../assets/themes/dexter/strings.svg);
+    background-size: 540px auto;
+    background-position: right -60px bottom -40px;
+    /* dietro le sezioni trasparenti i fili disturbano la lettura: pieni solo
+       dove lo schermo lascia margini liberi ai lati */
+    opacity: 0.3;
+  }
+
+  /* ---------- sezioni: il fondo della scena resta dietro, i testi davanti ---------- */
+  /* Riprendi, uscite, epopee e consigli hanno un fondo quasi trasparente: con
+     la scena dietro, finestre e fili finivano sotto i testi. Qui il fondo
+     diventa pieno quanto basta. */
+  .resume-section, .upcoming-section, .legends-section, .recs-section, .search-bar-wrap {
+    background-color: rgba(var(--panel-solid-rgb), 0.9);
+  }
+  .site-footer { background-color: rgba(var(--panel-solid-rgb), 0.88); border-radius: var(--radius); }
+
+  /* ---------- barra in alto ---------- */
+  .top-bar::before {
+    height: 4px;
+    background: linear-gradient(90deg, #5c0610, var(--accent) 22%, #a5101c 55%, var(--accent) 85%, #5c0610);
+  }
+  /* il sangue scende dal bordo, una volta, quando arriva il tema */
+  .td-drips {
+    top: 0; left: 0; right: 0; height: 150px;
+    background: url(../assets/themes/dexter/drips.svg) 0 0 / 640px 150px repeat-x;
+    /* piu' tenue dietro la colonna dei testi, piena sul lato del mosaico */
+    -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,0.5) 0, rgba(0,0,0,0.5) 360px, #000 560px);
+            mask-image: linear-gradient(90deg, rgba(0,0,0,0.5) 0, rgba(0,0,0,0.5) 360px, #000 560px);
+    animation: dx-drip 3.4s cubic-bezier(0.55, 0.05, 0.75, 0.45) both;
+  }
+  .td-slide {
+    --r: -9deg;
+    right: 92px; top: 40px; width: 260px; height: 84px;
+    background: url(../assets/themes/dexter/slide.svg) center / contain no-repeat;
+    transform: rotate(var(--r));
+    filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.55));
+    animation: dx-settle 0.9s 1.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .td-knife {
+    --r: 7deg;
+    right: 36px; bottom: 30px; width: 330px; height: 63px;
+    background: url(../assets/themes/dexter/knife.svg) center / contain no-repeat;
+    transform: rotate(var(--r));
+    filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.6));
+    animation: dx-settle 0.9s 1.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .logo { text-shadow: 0 2px 20px rgba(195, 18, 31, 0.55); }
+  .theme-motto { color: #9fb0b5; }
+  .theme-motto::before {
+    content: ''; display: inline-block; width: 9px; height: 13px; margin-right: 8px; vertical-align: -1px;
+    background: url(../assets/themes/dexter/drop.svg) center / contain no-repeat;
+  }
+
+  /* ---------- caricamento: una scia di sangue ---------- */
+  .loading-bar {
+    height: 4px;
+    background: linear-gradient(90deg, #5c0610, var(--accent), var(--accent-light), var(--accent), #5c0610);
+    background-size: 200% 100%;
+  }
+
+  /* ---------- categorie: vetrino + segnaprove ---------- */
+  .category-toggle::before {
+    width: 34px; height: 14px; border-radius: 0;
+    background: url(../assets/themes/dexter/slide-chip.svg) center / contain no-repeat;
+  }
+  /* il numero delle serie su un segnaprove giallo della scientifica */
+  .category-count {
+    background: #f2c230; color: #14100a; border: 0;
+    border-radius: 2px 2px 0 0;
+    clip-path: polygon(16% 0, 84% 0, 100% 100%, 0 100%);
+    padding: 3px 15px 2px; font-weight: 800;
+  }
+  .category-toggle:hover .category-count { background: #ffd54a; color: #14100a; }
+  .category-header::after { background: linear-gradient(90deg, var(--accent), rgba(195, 18, 31, 0.25) 60%, transparent); width: 140px; }
+
+  /* ---------- card ---------- */
+  /* il numero come l'etichetta smerigliata di un vetrino */
+  .show-number {
+    background: rgba(238, 243, 242, 0.92); color: #1d2427;
+    border: 0; border-radius: 2px; backdrop-filter: none;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  }
+  .show-number .legend-crown { color: #3f8f8d; }
+  /* una goccia scende sulla locandina al passaggio */
+  .show-card::after {
+    content: ''; position: absolute; top: 0; left: 30%;
+    width: 13px; height: 18px; z-index: 3; pointer-events: none; opacity: 0;
+    background: url(../assets/themes/dexter/drop.svg) center / contain no-repeat;
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
+  }
+  .show-card:nth-child(3n+2)::after { left: 64%; }
+  .show-card:nth-child(3n)::after { left: 46%; }
+  .show-card:hover::after { animation: dx-fall 1.1s cubic-bezier(0.55, 0, 0.85, 0.5) forwards; }
+  .ep-progress-mini-bar { background: rgba(195, 18, 31, 0.16); }
+  .ep-progress-mini-fill { background: linear-gradient(90deg, #5c0610, var(--accent)); }
+
+  /* ---------- epopee: la scatola dei trofei ---------- */
+  .crown-icon {
+    width: 86px; height: 60px; display: inline-block; font-size: 0; filter: none;
+    background: url(../assets/themes/dexter/slidebox.svg) center / contain no-repeat;
+  }
+  .crown-icon::before { content: none; }
+  .legend-seasons-badge { background: linear-gradient(135deg, #3f8f8d, var(--gold)); color: #06201f; }
+  .legend-poster { background: #0e1c1c; }
+
+  /* ---------- stati vuoti: la scatola dei vetrini ---------- */
+  .empty-msg-rich svg { display: none; }
+  .empty-msg-rich::before {
+    content: ''; width: 118px; height: 82px; margin-bottom: 8px;
+    background: url(../assets/themes/dexter/slidebox.svg) center / contain no-repeat;
+  }
+
+  /* ---------- FAB: una goccia al posto della stella ---------- */
+  .rating-fab .fa-star::before { content: "\f043"; }
+
+  /* ---------- schede ---------- */
+  .modal-overlay { background: rgba(8, 2, 3, 0.9); }
+  .modal-header { position: relative; }
+  /* il rosso pieno sul fondo scuro sta sotto 4,5:1: i titoli usano il rosso chiaro */
+  .modal-header h2 { background: linear-gradient(90deg, var(--accent-text), #ff8a90); -webkit-background-clip: text; background-clip: text; }
+  .modal-header::after {
+    content: ''; position: absolute; left: 28px; right: 28px; bottom: -1px; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent) 18%, #a5101c 50%, var(--accent) 82%, transparent);
+  }
+  /* il rotolo degli attrezzi in fondo alla scheda di una serie */
+  .modal-content:not(.edit-modal):not(.theme-modal):has(> .modal-body)::after {
+    content: ''; display: block; width: min(440px, 82%); aspect-ratio: 640 / 150; margin: 4px auto 26px;
+    background: url(../assets/themes/dexter/tools.svg) center / contain no-repeat; opacity: 0.92;
+  }
+
+  /* ---------- piede: il rotolo aperto sulla mensola ---------- */
+  .site-footer { margin-top: 150px; }
+  .td-tools {
+    left: 50%; top: -118px; width: 440px; height: 104px; transform: translateX(-50%);
+    background: url(../assets/themes/dexter/tools.svg) center / contain no-repeat;
+    filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.5));
+  }
+
+  @media (min-width: 1600px) { .ts-strings { opacity: 0.6; } }
+
+  /* ---------- schermi stretti ---------- */
+  @media (max-width: 900px) {
+    .td-knife { display: none; }
+    .td-slide { right: 18px; top: 18px; width: 150px; height: 49px; opacity: 0.85; }
+    .td-drips {
+      height: 96px;
+      -webkit-mask-image: linear-gradient(#000 30px, rgba(0,0,0,0.35) 70px, transparent 96px);
+              mask-image: linear-gradient(#000 30px, rgba(0,0,0,0.35) 70px, transparent 96px);
+    }
+  }
+  @media (max-width: 640px) {
+    .td-slide { display: none; }
+    .ts-strings { opacity: 0.35; background-size: 380px auto; }
+    .td-tools { width: 300px; height: 70px; top: -84px; }
+    .site-footer { margin-top: 112px; }
+  }
+
+  /* ---------- movimento ridotto ---------- */
+  /* La regola generale di styles.css azzera gia' le durate; qui si sceglie lo
+     stato finale giusto: colate gia' scese, oggetti fermi, nessuna goccia. */
+  @media (prefers-reduced-motion: reduce) {
+    .td-drips, .td-slide, .td-knife { animation: none; }
+    .show-card:hover::after { animation: none; opacity: 0; }
+  }
+}

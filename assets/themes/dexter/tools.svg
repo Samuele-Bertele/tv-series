@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 150" width="640" height="150">
+  <defs>
+    <linearGradient id="leather" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a2418"/>
+      <stop offset="1" stop-color="#24150e"/>
+    </linearGradient>
+    <linearGradient id="pocket" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a2e1e"/>
+      <stop offset="1" stop-color="#2e1c12"/>
+    </linearGradient>
+    <linearGradient id="st" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#6c797e"/>
+      <stop offset=".45" stop-color="#e6ecee"/>
+      <stop offset="1" stop-color="#8b989d"/>
+    </linearGradient>
+    <linearGradient id="barrel" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#cfe9ec" stop-opacity=".35"/>
+      <stop offset=".5" stop-color="#f2fbfc" stop-opacity=".7"/>
+      <stop offset="1" stop-color="#cfe9ec" stop-opacity=".3"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="24" width="628" height="120" rx="10" fill="#000" fill-opacity=".35"/>
+  <rect x="2" y="18" width="626" height="120" rx="10" fill="url(#leather)"/>
+  <rect x="10" y="26" width="610" height="104" rx="6" fill="none" stroke="#8a6448" stroke-opacity=".55" stroke-width="1.3" stroke-dasharray="5 4"/>
+  <!-- mannaia -->
+  <path d="M52 100V34q0-7 7-7h44q8 0 8 9v64z" fill="url(#st)"/>
+  <circle cx="99" cy="39" r="4.5" fill="#2e1c12"/>
+  <path d="M110 40v60" stroke="#fff" stroke-opacity=".5" stroke-width="1.2"/>
+  <!-- coltello da chef -->
+  <path d="M166 104V36q2-14 16-26 10 26 10 56v38z" fill="url(#st)"/>
+  <path d="M187 22q4 22 4 50" stroke="#fff" stroke-opacity=".55" stroke-width="1"/>
+  <path d="M184 30q3 6 4 14" stroke="#8a0c17" stroke-width="3" stroke-linecap="round" stroke-opacity=".85"/>
+  <!-- coltello da disosso -->
+  <path d="M268 104V42q2-18 12-32-3 30 0 52l2 42z" fill="url(#st)"/>
+  <!-- bisturi -->
+  <path d="M374 104V52h10v52z" fill="url(#st)"/>
+  <path d="M374 52V38q4-12 16-16-2 16-6 30z" fill="url(#st)"/>
+  <path d="M376 56h6M376 62h6M376 68h6" stroke="#5f6c71" stroke-width="1"/>
+  <!-- siringa -->
+  <path d="M478 40V10" stroke="#dfe6e8" stroke-width="1.6" stroke-linecap="round"/>
+  <rect x="473" y="38" width="10" height="8" rx="1.5" fill="#b9c3c7"/>
+  <rect x="466" y="46" width="24" height="56" rx="3" fill="url(#barrel)" stroke="#e6fbff" stroke-opacity=".5"/>
+  <rect x="468" y="66" width="20" height="34" rx="2" fill="#d9eef0" fill-opacity=".35"/>
+  <path d="M466 56h7M466 64h10M466 72h7M466 80h10M466 88h7" stroke="#e6fbff" stroke-opacity=".7" stroke-width="1"/>
+  <!-- tasche -->
+  <path d="M2 96h626v32q0 10-10 10H12q-10 0-10-10z" fill="url(#pocket)"/>
+  <path d="M10 98h610" stroke="#8a6448" stroke-opacity=".6" stroke-width="1.2" stroke-dasharray="5 4"/>
+  <g stroke="#8a6448" stroke-opacity=".5" stroke-width="1.2" stroke-dasharray="4 4">
+    <path d="M136 98v34M228 98v34M326 98v34M426 98v34M526 98v34"/>
+  </g>
+  <g fill="#0c0f10">
+    <rect x="56" y="96" width="50" height="5" rx="2"/>
+    <rect x="164" y="96" width="30" height="5" rx="2"/>
+    <rect x="266" y="96" width="18" height="5" rx="2"/>
+    <rect x="372" y="96" width="14" height="5" rx="2"/>
+  </g>
+  <!-- laccio -->
+  <path d="M560 60c18 6 30 2 44-8m-44 16c16 10 34 10 52 4" fill="none" stroke="#6b4a35" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="560" cy="64" r="6" fill="#4a2e1e" stroke="#8a6448" stroke-width="1.2"/>
+</svg>

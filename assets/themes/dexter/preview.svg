@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="320" height="180">
+  <defs>
+    <linearGradient id="fold" x1="0" x2="1">
+      <stop offset="0" stop-color="#d8f2f5" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#d8f2f5" stop-opacity=".09"/>
+      <stop offset="1" stop-color="#d8f2f5" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="blood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b3121f"/>
+      <stop offset="1" stop-color="#5c0610"/>
+    </linearGradient>
+    <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#eef3f4"/>
+      <stop offset="1" stop-color="#7b888d"/>
+    </linearGradient>
+    <linearGradient id="p1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f3a3a"/><stop offset="1" stop-color="#0a1112"/></linearGradient>
+    <linearGradient id="p2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a1016"/><stop offset="1" stop-color="#140608"/></linearGradient>
+    <linearGradient id="p3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a3640"/><stop offset="1" stop-color="#0c1114"/></linearGradient>
+    <linearGradient id="p4" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b2a1c"/><stop offset="1" stop-color="#120d09"/></linearGradient>
+  </defs>
+  <rect width="320" height="180" fill="#0c1114"/>
+  <g fill="url(#fold)">
+    <rect x="0" width="40" height="180"/><rect x="52" width="70" height="180"/><rect x="140" width="36" height="180"/>
+    <rect x="196" width="80" height="180"/><rect x="286" width="34" height="180"/>
+  </g>
+  <rect x="10" y="10" width="300" height="58" rx="6" fill="#11181b" stroke="#1d282d"/>
+  <path fill="url(#blood)" d="M11 11h298v3c-10 1-20-1-30 1s-22-1-34 0-26 2-40 0-24 1-36 0-26-1-40 1-30-1-44 0-26-2-36 0-20 0-38-1z"/>
+  <g fill="url(#blood)">
+    <path d="M30 13h4v12q2 4-2 5-4-1-2-5z"/><path d="M58 13h3v7q2 3-1.5 4-3.5-1-1.5-4z"/>
+    <path d="M118 13h5v22q2 5-2.5 6-4.5-1-2.5-6z"/><path d="M150 13h3v8q2 3-1.5 4-3.5-1-1.5-4z"/>
+    <path d="M196 13h4v16q2 4-2 5-4-1-2-5z"/><path d="M236 13h3v6q2 3-1.5 4-3.5-1-1.5-4z"/>
+    <path d="M272 13h4v26q2 4-2 5-4-1-2-5z"/><path d="M298 13h3v9q2 3-1.5 4-3.5-1-1.5-4z"/>
+  </g>
+  <text x="22" y="44" font-family="Unbounded, 'Arial Black', Arial, sans-serif" font-weight="800" font-size="17" fill="#ff5a63" letter-spacing="-.4">TVTRACKER</text>
+  <path d="M24 49s-3 3.6-3 5.4a3 3 0 0 0 6 0c0-1.8-3-5.4-3-5.4z" fill="#c3121f"/>
+  <rect x="31" y="51" width="62" height="4" rx="2" fill="#9fb0b5" fill-opacity=".8"/>
+  <g transform="rotate(-9 262 30)">
+    <rect x="222" y="20" width="80" height="24" rx="2" fill="#dff6f8" fill-opacity=".2" stroke="#e6fbff" stroke-opacity=".6"/>
+    <rect x="222" y="20" width="20" height="24" rx="2" fill="#eef3f2" fill-opacity=".85"/>
+    <ellipse cx="270" cy="32" rx="9" ry="6" fill="#a5101c"/>
+  </g>
+  <g transform="rotate(7 255 58)">
+    <path d="M222 54h52q8 1 12 4-8 5-22 6h-42z" fill="url(#steel)"/>
+    <path d="M190 54h32v9h-32q-3-4 0-9z" fill="#111"/>
+  </g>
+  <rect x="12" y="83" width="16" height="7" rx="1" fill="#dff6f8" fill-opacity=".25" stroke="#e6fbff" stroke-opacity=".6" stroke-width=".8"/>
+  <circle cx="22" cy="86.5" r="2" fill="#a5101c"/>
+  <rect x="34" y="83" width="60" height="7" rx="3.5" fill="#e6ecee" fill-opacity=".85"/>
+  <path d="M102 82h12l3 9h-18z" fill="#f2c230"/>
+  <g>
+    <rect x="12" y="100" width="68" height="70" rx="5" fill="url(#p1)"/>
+    <rect x="88" y="100" width="68" height="70" rx="5" fill="url(#p2)"/>
+    <rect x="164" y="100" width="68" height="70" rx="5" fill="url(#p3)"/>
+    <rect x="240" y="100" width="68" height="70" rx="5" fill="url(#p4)"/>
+  </g>
+  <g fill="#eef3f2" fill-opacity=".92">
+    <rect x="16" y="104" width="12" height="7" rx="1"/><rect x="92" y="104" width="12" height="7" rx="1"/>
+    <rect x="168" y="104" width="12" height="7" rx="1"/><rect x="244" y="104" width="12" height="7" rx="1"/>
+  </g>
+  <g fill="#fff" fill-opacity=".8">
+    <rect x="18" y="150" width="40" height="5" rx="2.5"/>
+    <rect x="94" y="150" width="48" height="5" rx="2.5"/>
+    <rect x="170" y="150" width="36" height="5" rx="2.5"/>
+    <rect x="246" y="150" width="44" height="5" rx="2.5"/>
+  </g>
+  <rect x="18" y="160" width="56" height="3" rx="1.5" fill="#c3121f" fill-opacity=".25"/>
+  <rect x="18" y="160" width="34" height="3" rx="1.5" fill="#c3121f"/>
+  <path d="M124 116s-3 3.6-3 5.4a3 3 0 0 0 6 0c0-1.8-3-5.4-3-5.4z" fill="#c3121f"/>
+</svg>
