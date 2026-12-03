@@ -21,3 +21,6 @@ Thumbs.db
 data/*.json
 !data/default-data.json
 !data/Samuele-data.json
+
+# [v25] Sorgenti grezzi e prompt delle immagini dei temi: non si pubblicano
+.asset-src/

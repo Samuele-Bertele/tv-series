@@ -105,6 +105,12 @@
   /* Testo e icone SOPRA una superficie d'accento piena (bottoni primari, badge
      selezionati). Restava #fff scritto a mano in dodici punti. */
   --on-accent: #ffffff;
+  /* [v25] Testo SOPRA un'immagine o una velatura scura (titolo sulla
+     locandina, ⋮ della card) e sul rosso del banner offline. Coincideva con
+     --on-accent finche' l'accento era solo rosso: con l'ombrello giallo di
+     HIMYM il testo sui pulsanti diventa scuro, sulle locandine deve restare
+     bianco. I temi non lo toccano. */
+  --on-image: #ffffff;
   --text: #ededed;
   --text-muted: #8a8a8a;
   --radius: 12px;
@@ -422,11 +428,11 @@ body::before {
 }
 .btn-primary {
   background: linear-gradient(135deg, var(--accent) 0%, var(--accent-dark) 100%);
-  color: white;
+  color: var(--on-accent);
   box-shadow: 0 3px 12px rgba(var(--accent-rgb), 0.25);
 }
 .btn-primary:hover {
-  background: linear-gradient(135deg, var(--accent-light) 0%, #c0141d 100%);
+  background: linear-gradient(135deg, var(--accent-light) 0%, var(--accent-dark) 100%);
   transform: translateY(-2px);
   box-shadow: 0 7px 22px rgba(var(--accent-rgb), 0.4);
 }
@@ -660,7 +666,7 @@ body::before {
   z-index: 902;
   width: 46px; height: 46px;
   background: linear-gradient(135deg, var(--accent) 0%, var(--accent-dark) 100%);
-  color: white;
+  color: var(--on-accent);
   border-radius: 12px;
   align-items: center; justify-content: center;
   font-size: var(--fs-xl);
@@ -1116,7 +1122,7 @@ body.is-dnd .show-card:hover { transform: none; box-shadow: var(--shadow); }
 .card-menu:focus-visible,
 .card-menu.menu-open { opacity: 1; }
 @media (hover: none) { .card-menu { opacity: 1; } }
-.card-menu:hover, .card-menu.menu-open { background: rgba(0,0,0,0.85); color: var(--on-accent); }
+.card-menu:hover, .card-menu.menu-open { background: rgba(0,0,0,0.85); color: var(--on-image); }
 
 /* testo sovrapposto al poster */
 .poster-info {
@@ -1133,7 +1139,7 @@ body.is-dnd .show-card:hover { transform: none; box-shadow: var(--shadow); }
   font-weight: 700;
   line-height: 1.3;
   cursor: pointer;
-  color: var(--on-accent);
+  color: var(--on-image);
   text-shadow: 0 1px 4px rgba(0,0,0,0.6);
   transition: color 0.2s;
   margin-bottom: 3px;
@@ -2115,7 +2121,7 @@ body.is-dnd .show-card:hover { transform: none; box-shadow: var(--shadow); }
   bottom: calc(28px + env(safe-area-inset-bottom)); right: calc(28px + env(safe-area-inset-right));
   width: 62px; height: 62px; border-radius: 50%;
   background: linear-gradient(135deg, var(--accent) 0%, var(--accent-dark) 100%);
-  border: none; color: white; font-size: var(--fs-2xl); cursor: pointer;
+  border: none; color: var(--on-accent); font-size: var(--fs-2xl); cursor: pointer;
   box-shadow: 0 6px 24px rgba(var(--accent-rgb), 0.45), 0 2px 6px rgba(0,0,0,0.4);
   display: flex; align-items: center; justify-content: center;
   transition: transform 0.25s cubic-bezier(0.34,1.56,0.64,1), box-shadow 0.25s ease;
@@ -2168,7 +2174,7 @@ input[type="range"].rating-slider::-webkit-slider-thumb { -webkit-appearance: no
 input[type="range"].rating-slider::-webkit-slider-thumb:hover { transform: scale(1.2); box-shadow: 0 3px 14px rgba(var(--accent-rgb), 0.6); }
 input[type="range"].rating-slider::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; border: none; background: linear-gradient(135deg, var(--accent), var(--accent-dark)); cursor: pointer; box-shadow: 0 2px 8px rgba(var(--accent-rgb), 0.4); }
 .rating-track-labels { display: flex; justify-content: space-between; font-size: var(--fs-2xs); color: var(--text-muted); margin-top: 4px; }
-.rating-average-box { margin-top: 24px; padding: 20px; background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.1) 0%, rgba(184,18,27,0.05) 100%); border: 1px solid rgba(var(--accent-rgb), 0.2); border-radius: var(--radius); text-align: center; }
+.rating-average-box { margin-top: 24px; padding: 20px; background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.1) 0%, rgba(var(--accent-rgb), 0.04) 100%); border: 1px solid rgba(var(--accent-rgb), 0.2); border-radius: var(--radius); text-align: center; }
 .rating-average-label { font-size: var(--fs-sm); color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 6px; font-weight: 600; }
 .rating-average-value { font-family: var(--font-display); font-weight: 700; font-size: 32px; color: var(--accent-text); line-height: 1; text-shadow: 0 2px 18px rgba(var(--accent-rgb), 0.4); }
 .rating-average-stars { font-size: var(--fs-lg); margin-top: 4px; color: var(--gold); letter-spacing: 2px; }
@@ -2179,7 +2185,7 @@ input[type="range"].rating-slider::-moz-range-thumb { width: 20px; height: 20px;
 .rating-detail-item-value { font-family: var(--font-display); font-weight: 700; font-size: var(--fs-xl); color: var(--text); line-height: 1.2; }
 .rating-detail-bar { height: 4px; border-radius: 2px; background: rgba(255,255,255,0.08); overflow: hidden; }
 .rating-detail-bar-fill { height: 100%; border-radius: 2px; background: linear-gradient(90deg, var(--accent), var(--accent-light)); transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1); }
-.rating-big-avg { text-align: center; margin-top: 24px; padding: 18px; background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.08), rgba(184,18,27,0.04)); border-radius: var(--radius); border: 1px solid rgba(var(--accent-rgb), 0.15); }
+.rating-big-avg { text-align: center; margin-top: 24px; padding: 18px; background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.08), rgba(var(--accent-rgb), 0.03)); border-radius: var(--radius); border: 1px solid rgba(var(--accent-rgb), 0.15); }
 .rating-big-avg-val { font-family: var(--font-display); font-weight: 700; font-size: 34px; color: var(--accent-text); line-height: 1.15; }
 .rating-big-avg-label { font-size: var(--fs-sm); color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; margin-top: 4px; }
 
@@ -2596,7 +2602,7 @@ input[type="range"].rating-slider::-moz-range-thumb { width: 20px; height: 20px;
   display: none;
   align-items: center; justify-content: center; gap: 10px;
   background: linear-gradient(90deg, var(--rating-awful), var(--rating-awful-strong));
-  color: var(--on-accent); font-size: var(--fs-base); font-weight: 700;
+  color: var(--on-image); font-size: var(--fs-base); font-weight: 700;
   padding: 10px 16px; text-align: center;
   border-radius: var(--radius-sm);
   margin-bottom: 18px;
@@ -2676,12 +2682,55 @@ input[type="range"].rating-slider::-moz-range-thumb { width: 20px; height: 20px;
 .rating-compare-delta.higher { background: rgba(var(--rating-good-rgb), 0.1); color: var(--rating-good); }
 .rating-compare-delta.lower { background: rgba(var(--accent-rgb), 0.1); color: var(--accent-light); }
 
-/* ==================== TEMA CHIARO ====================
-   Solo token. Nessuna regola per singolo componente: se un componente nuovo usa
-   --panel / --pop / --surface, il tema chiaro lo copre già senza toccare nulla
-   qui sotto. Prima erano una trentina di override, e ogni aggiunta ne pretendeva
-   uno nuovo che quasi sempre ci si dimenticava di scrivere.
+/* ==================== [v25] TEMI ISPIRATI ALLE SERIE ====================
+   Qui c'e' solo l'impalcatura comune. Ogni tema vive in themes/<id>.css (token
+   + ornamenti) e themes/<id>/*.svg, caricati soltanto quando servono. Questo
+   foglio non nomina nessun tema: il Noir sono i token di :root.
+
+   .theme-scene   in <body>, fissa e DIETRO tutto (z-index -1: sopra il fondo
+                  della pagina, sotto qualsiasi contenuto). I livelli .ts-*
+                  li disegna il tema.
+   .theme-decor   oggetti dentro barra e piede: assoluti, non cliccabili.
+                  Nella barra stanno a z-index 0, cioe' sopra il mosaico
+                  (.hero-art, che viene prima nel DOM) e sotto i testi
+                  (.top-bar-left, z-index 1).
    ==================================================== */
+.theme-scene { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; contain: strict; }
+.ts-layer { position: absolute; inset: 0; background-repeat: no-repeat; }
+.theme-decor { position: absolute; pointer-events: none; }
+.top-bar > .theme-decor { z-index: 0; }
+.site-footer { position: relative; }
+.theme-motto { margin: -4px 0 0; font-size: var(--fs-sm); color: var(--text-muted); font-style: italic; letter-spacing: 0.2px; }
+
+/* ---- pannello di scelta ---- */
+.theme-modal { max-width: 780px; }
+.theme-body { padding: var(--space-5) 28px 28px; display: flex; flex-direction: column; gap: var(--space-5); }
+.theme-intro { margin: 0; color: var(--text-muted); font-size: var(--fs-md); line-height: 1.55; }
+.theme-grid {
+  border: 0; margin: 0; padding: 0; min-width: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--space-4);
+}
+.theme-tile {
+  position: relative; display: flex; flex-direction: column; overflow: hidden; cursor: pointer;
+  border-radius: var(--radius); border: 1px solid var(--surface-border-strong); background: var(--surface-faint);
+  transition: var(--transition);
+}
+.theme-tile:hover { transform: translateY(-2px); border-color: rgba(var(--accent-rgb), 0.5); }
+.theme-tile.is-current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.theme-tile:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 3px; }
+.theme-tile-art { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: var(--bg-soft); }
+.theme-tile-text { display: flex; flex-direction: column; gap: 3px; padding: var(--space-3) var(--space-4) var(--space-4); }
+.theme-tile-name { font-weight: 700; font-size: var(--fs-md); color: var(--text); }
+.theme-tile-tag { font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.45; }
+.theme-tile-check {
+  position: absolute; top: var(--space-2); right: var(--space-2); width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center; font-size: var(--fs-xs);
+  background: var(--accent); color: var(--on-accent); box-shadow: var(--shadow);
+  opacity: 0; transform: scale(0.6); transition: opacity 0.2s ease, transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.theme-tile.is-current .theme-tile-check { opacity: 1; transform: none; }
+.theme-upcoming { margin: calc(var(--space-2) * -1) 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
+.theme-upcoming i { margin-right: var(--space-1); }
 
 /* ---- RESPONSIVE ---- */
 

@@ -375,7 +375,7 @@ const updateSyncStatus = (state) => {
 // Riferimenti ai documenti personali dell'utente autenticato.
 const userDocRefs = (db, uid) => {
   const col = db.collection('users').doc(uid).collection('tvtracker');
-  return { shows: col.doc('shows'), ratings: col.doc('ratings'), watch: col.doc('watchdata') };
+  return { shows: col.doc('shows'), ratings: col.doc('ratings'), watch: col.doc('watchdata'), prefs: col.doc('prefs') };
 };
 
 let firestoreDb = null;
@@ -392,6 +392,7 @@ const stopFirestoreListeners = () => {
   if (unsubShows)   { try { unsubShows(); }   catch (e) {} unsubShows = null; }
   if (unsubRatings) { try { unsubRatings(); } catch (e) {} unsubRatings = null; }
   if (unsubWatch)   { try { unsubWatch(); }   catch (e) {} unsubWatch = null; }
+  if (unsubPrefs)   { try { unsubPrefs(); }   catch (e) {} unsubPrefs = null; }
 };
 
 const countShows = (cats) => Array.isArray(cats)
@@ -456,6 +457,9 @@ const applyScope = (scope) => {
   pendingShowsWrite = false;
 
   ensureSchema();
+  // [v25] Anche il tema e' per identita': cambiando account cambia con lui.
+  loadPrefs();
+  applyActiveTheme();
   // showDetailsCache NON si svuota: contiene dati pubblici di TMDB (stagioni,
   // trama, cast), non dati dell'utente. Svuotarla costringerebbe a rifare una
   // fetch per ogni serie a ogni accesso, senza proteggere nulla.
@@ -638,6 +642,7 @@ const initFirebase = () => {
         showsDocRef = refs.shows;
         ratingsDocRef = refs.ratings;
         watchDataDocRef = refs.watch;
+        prefsDocRef = refs.prefs;
         firebaseEnabled = true;
         updateSyncStatus('connecting');
         // [v17 PERF] Un account che questo browser ha gia' sincronizzato esiste
@@ -648,6 +653,7 @@ const initFirebase = () => {
         listenToRatings();
         listenToWatchData();
         listenToShows();
+        listenToPrefs();
         if (isNewAccount) {
           showToast('Account creato: la libreria parte vuota. Per portarci una lista, usa "Importa backup" dal menu ⋮.', 'success');
         }
@@ -661,6 +667,7 @@ const initFirebase = () => {
         showsDocRef = null;
         ratingsDocRef = null;
         watchDataDocRef = null;
+        prefsDocRef = null;
         firebaseEnabled = false;
         updateSyncStatus('local');
       }
@@ -787,7 +794,7 @@ const setupAuth = () => {
     if (!currentUser) return;
     if (!await confirmDialog({
       title: 'Elimina l\'account e i dati nel cloud',
-      message: 'Vengono cancellati i tre documenti di questo account su Firestore (elenco, voti, diario) e l\'account stesso.\n\nLa copia locale di questo dispositivo NON viene toccata: dopo l\'eliminazione tornerai a vederla come ospite.\n\nL\'operazione non e\' reversibile.',
+      message: 'Vengono cancellati i documenti di questo account su Firestore (elenco, voti, diario, tema) e l\'account stesso.\n\nLa copia locale di questo dispositivo NON viene toccata: dopo l\'eliminazione tornerai a vederla come ospite.\n\nL\'operazione non e\' reversibile.',
       confirmLabel: 'Elimina definitivamente', danger: true,
     })) return;
     close();
@@ -798,6 +805,9 @@ const setupAuth = () => {
         showsDocRef?.delete(),
         ratingsDocRef?.delete(),
         watchDataDocRef?.delete(),
+        // [v25] Il tema: puo' non esistere (mai scelto) e la sua assenza non
+        // deve bloccare l'eliminazione del resto.
+        prefsDocRef?.delete().catch(() => {}),
       ].filter(Boolean));
       await currentUser.delete();
       showToast('Account eliminato. Stai vedendo la libreria locale di questo dispositivo.', 'success');
@@ -1803,6 +1813,10 @@ const openFloatingMenu = (btn, items, { align = 'end' } = {}) => {
   const el = document.createElement('div');
   el.className = 'floating-menu';
   el.setAttribute('role', 'menu');
+  // [v25] Il menu vive in <body>: se nasce dentro una scheda col tema della
+  // serie, ne riprende i colori invece di quelli dell'app.
+  const scopedTheme = btn.closest('.series-themed')?.dataset.theme;
+  if (scopedTheme) el.dataset.theme = scopedTheme;
 
   const addItems = (list, container, depth) => {
     for (const item of list) {
@@ -2102,6 +2116,8 @@ const exportToFile = () => {
     data,
     ratings: ratingsData,
     watch: watchData,
+    // [v25] Il tema e l'opzione "ogni serie col suo tema".
+    prefs: themePrefs,
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], {type: 'application/json'});
   const url = URL.createObjectURL(blob);
@@ -2119,20 +2135,21 @@ const exportToFile = () => {
 // Accetta entrambi i formati: l'array nudo dei backup vecchi (solo categorie) e
 // il nuovo oggetto con voti e watch data. Normalizza in un'unica forma.
 const normalizeImport = (parsed) => {
-  let cats, ratings = null, watch = null;
+  let cats, ratings = null, watch = null, prefs = null;
   if (Array.isArray(parsed)) {
     cats = parsed;                       // backup v1: solo l'elenco
   } else if (parsed && Array.isArray(parsed.data)) {
     cats = parsed.data;                  // backup v2
     if (parsed.ratings && typeof parsed.ratings === 'object') ratings = parsed.ratings;
     if (parsed.watch   && typeof parsed.watch   === 'object') watch   = parsed.watch;
+    if (parsed.prefs   && typeof parsed.prefs   === 'object') prefs   = normalizePrefs(parsed.prefs);
   } else {
     throw new Error('Formato non riconosciuto: serve un array di categorie o un backup TVTRACKER');
   }
   for (const cat of cats) {
     if (!cat || !cat.name || !Array.isArray(cat.shows)) throw new Error(`Categoria "${cat?.name ?? '?'}" non valida`);
   }
-  return { cats, ratings, watch };
+  return { cats, ratings, watch, prefs };
 };
 
 const importFromFile = (file) => {
@@ -2194,11 +2211,14 @@ const mergeImportedData = ({ cats, ratings, watch }) => {
 // [12] Chiede sempre come procedere: sostituire tutto (comportamento di prima,
 // rischioso se importato per sbaglio) oppure unire con quello che c'è già.
 const openImportModeModal = (bundle) => {
-  const { cats, ratings, watch } = bundle;
+  const { cats, ratings, watch, prefs } = bundle;
   const totalImported = cats.reduce((sum, c) => sum + c.shows.length, 0);
   const extras = [];
   if (ratings) extras.push(`${Object.keys(ratings).length} valutazioni`);
   if (watch)   extras.push(`${Object.keys(watch).length} schede di visione (date e diario)`);
+  // [v25] Il tema si prende solo sostituendo: in unione vince quello attuale,
+  // come per voti e diario.
+  if (prefs)   extras.push(`il tema ${themeById(prefs.theme).name} (solo se sostituisci)`);
   const extrasHtml = extras.length
     ? `<p style="color:var(--text-muted);font-size:13px;margin:0;">Il backup contiene anche <strong>${escapeHtml(extras.join('</strong> e <strong>'))}</strong>.</p>`
     : `<p style="color:var(--text-muted);font-size:13px;margin:0;">Backup in formato vecchio: contiene solo l'elenco, senza voti né diario.</p>`;
@@ -2233,6 +2253,7 @@ const openImportModeModal = (bundle) => {
     data = cats;
     if (ratings) ratingsData = ratings;
     if (watch)   watchData   = watch;
+    if (prefs) { themePrefs = prefs; applyActiveTheme(); savePrefs(); }
     saveData();
     await persistExtras();
     pruneDetailsCache();
@@ -5038,7 +5059,7 @@ const updateLibrarySubtitle = () => {
   if (!el) return;
   const cats = data.length;
   const shows = countShows(data);
-  if (!shows) { el.textContent = 'Libreria vuota'; return; }
+  if (!shows) { el.textContent = themeCopy('emptyLibrary', 'Libreria vuota'); return; }
   const rated = ratedTitles().length;
   // [v21] Tre misure con il numero in evidenza, non una stringa in maiuscolo
   // con i punti in mezzo: il numero e' cio' che si cerca con lo sguardo.
@@ -5210,7 +5231,7 @@ const doRender = async () => {
       emptyMsg.innerHTML = `<svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
           <rect x="2" y="2" width="20" height="20" rx="5"/><path d="M7 2v20M17 2v20M2 12h20"/>
         </svg>
-        <div class="empty-msg-title">Nessuna serie qui</div>
+        <div class="empty-msg-title">${escapeHtml(themeCopy('emptyTitle', 'Nessuna serie qui'))}</div>
         <div class="empty-msg-hint">${escapeHtml(HINTS[cat.type] || HINTS.custom)}</div>`;
       showsRow.appendChild(emptyMsg);
     } else if (viewMode === 'list') {
@@ -5679,6 +5700,8 @@ const openShowDetails = async (title) => {
   const cachedEntry = showDetailsCache.get(title);
   if (cachedEntry && cachedEntry.v !== DETAILS_SCHEMA_VERSION) showDetailsCache.delete(title);
   const knownId = cachedEntry?.id || findShowRef(title)?.show.tmdbId || null;
+  // [v25] Dexter si apre col tema Dexter, anche se l'app ne usa un altro.
+  applySeriesTheme(modal, knownId);
   let details;
   if (showDetailsCache.has(title) && isDetailsStale(title) && navigator.onLine) {
     // [v17] Voce vecchia: si chiede quella nuova (davanti alla fila) ma si
@@ -8773,6 +8796,299 @@ document.getElementById('statsBtn').onclick      = showStatistics;
 document.getElementById('vetrinaBtn').onclick    = () => openVetrina();
 document.getElementById('importFileInput').onchange = (e) => { if(e.target.files[0]) importFromFile(e.target.files[0]); e.target.value = ''; };
 
+// ==================== [v25] TEMI ISPIRATI ALLE SERIE ====================
+// Oltre al Noir di sempre, temi costruiti sulle serie: non solo la palette,
+// ma una scena di fondo, oggetti dei protagonisti, ornamenti dei componenti e
+// qualche testo. Il tema chiaro resta escluso (contrasti fino a 1,44:1): ogni
+// tema e' scuro e i test controllano il contrasto AA di ogni coppia.
+//
+// Come e' fatto
+//   - themes/<id>.css: token in [data-theme="<id>"] e ornamenti dentro
+//     @scope ([data-theme="<id>"]) to (:scope [data-theme]). Il limite del
+//     @scope serve al tema automatico: una scheda Dexter aperta mentre l'app
+//     usa HIMYM non eredita gli ornamenti di HIMYM, solo i suoi.
+//   - assets/themes/<id>/: immagini. Le scarica il browser solo se il tema e'
+//     attivo; il service worker le tiene in una cache sua (vedi sw.js).
+//   - THEMES (qui sotto): nome, serie del tema automatico, motto, testi, e gli
+//     elementi decorativi da creare. La scena sta in <body>, fissa e dietro
+//     tutto; gli oggetti stanno nei contenitori che non si ridisegnano mai
+//     (barra in alto, piede). Quello che si ridisegna (card, categorie) si
+//     decora con gli pseudo-elementi del CSS del tema.
+//   - Preferenza per identita' (scopedKey('prefs')), su Firestore nel
+//     documento prefs e nel backup. THEME_BOOT_KEY e' solo lo specchio che lo
+//     script nell'<head> legge prima del primo disegno.
+const THEME_DEFAULT = 'noir';
+const THEME_BOOT_KEY = 'tvtracker-theme-boot';
+// Stessa versione di app.js (?v=), che i test legano alla VERSION di sw.js: i
+// fogli dei temi passano dal ramo cache-first del service worker come gli altri.
+const ASSET_V = (() => {
+  try { return new URL(document.currentScript.src).searchParams.get('v') || ''; }
+  catch (e) { return ''; }
+})();
+
+// ready:false = disegnato nel piano (claude/temi-serie.md) ma non ancora
+// costruito: compare fra quelli "in arrivo" e non si puo' scegliere.
+// tmdb: serie (e spin-off) che aprono la scheda con il tema.
+// scene: livelli della scena di fondo. decor: { selettore: [oggetti] }.
+const THEMES = [
+  {
+    id: 'noir', name: 'Noir', ready: true, tmdb: [],
+    tagline: 'Il tema di sempre: nero, rosso del marchio e oro delle epopee.',
+  },
+  {
+    id: 'dexter', name: 'Dexter', ready: true,
+    tmdb: [1405, 131927, 219937, 259909, 49530],
+    tagline: 'La stanza della plastica: colate di sangue, vetrini e il rotolo dei coltelli.',
+    motto: 'Ogni serie lascia una traccia.',
+    scene: ['plastic', 'strings'],
+    decor: { '.top-bar': ['drips', 'slide', 'knife'], '.site-footer': ['tools'] },
+    copy: {
+      emptyTitle: 'Nessun vetrino in questa scatola',
+      emptyLibrary: 'La scatola dei vetrini è vuota',
+    },
+  },
+  {
+    id: 'himym', name: 'How I Met Your Mother', ready: true,
+    tmdb: [1100],
+    tagline: 'Il bar sotto casa, New York di notte, il corno francese blu e l\'ombrello giallo.',
+    motto: 'Ragazzi, questa è la storia di tutte le serie che ho visto.',
+    scene: ['city', 'lamps'],
+    decor: { '.top-bar': ['horn', 'rail'], '.site-footer': ['shelf'] },
+    copy: {
+      emptyTitle: 'Questa storia deve ancora cominciare',
+      emptyLibrary: 'Ragazzi, qui non c\'è ancora nessuna storia',
+    },
+  },
+  { id: 'prison', name: 'Prison Break', ready: false, tmdb: [2288] },
+  { id: 'rick', name: 'Rick and Morty', ready: false, tmdb: [60625] },
+  { id: 'disincanto', name: 'Disincanto', ready: false, tmdb: [73021] },
+  { id: 'twd', name: 'The Walking Dead', ready: false, tmdb: [1402, 62286, 94305, 136248, 194583, 206586, 211684] },
+  { id: 'shield', name: 'Agents of S.H.I.E.L.D.', ready: false, tmdb: [1403] },
+];
+const themeById = (id) => THEMES.find(t => t.id === id && t.ready) || THEMES[0];
+// Il tema "automatico" di una serie, se ce n'e' uno pronto.
+const themeForTmdb = (tmdbId) => {
+  const n = Number(tmdbId);
+  if (!n) return null;
+  return THEMES.find(t => t.ready && t.tmdb.includes(n)) || null;
+};
+// Testo del tema attivo, con ripiego su quello di sempre.
+const themeCopy = (key, fallback) => themeById(themePrefs.theme).copy?.[key] || fallback;
+
+let themePrefs = { theme: THEME_DEFAULT, autoTheme: true };
+let prefsTimestamp = 0;
+let prefsDocRef = null;
+let unsubPrefs = null;
+let applyingRemotePrefs = false;
+let appliedTheme = null;
+
+// Solo il tipo dei campi: un id che qui non e' (ancora) pronto, arrivato da un
+// dispositivo con una versione piu' nuova, si conserva cosi' com'e'. Lo si
+// mostra come Noir (themeById) ma non lo si sovrascrive nel cloud.
+const normalizePrefs = (p) => ({
+  theme: p && typeof p.theme === 'string' && /^[a-z]{2,20}$/.test(p.theme) ? p.theme : THEME_DEFAULT,
+  autoTheme: p && typeof p.autoTheme === 'boolean' ? p.autoTheme : true,
+});
+
+const loadPrefs = () => {
+  let raw = null;
+  try { raw = JSON.parse(localStorage.getItem(scopedKey('prefs')) || 'null'); } catch (e) {}
+  themePrefs = normalizePrefs(raw);
+  prefsTimestamp = parseInt(localStorage.getItem(scopedKey('prefs-ts')) || '0', 10) || 0;
+};
+const savePrefsLocal = () => {
+  try {
+    localStorage.setItem(scopedKey('prefs'), JSON.stringify(themePrefs));
+    localStorage.setItem(scopedKey('prefs-ts'), String(prefsTimestamp));
+  } catch (e) { console.warn('Preferenze non salvate in locale:', e); }
+};
+// Il documento prefs e' nuovo: finche' le regole Firestore pubblicate non lo
+// conoscono, la scrittura viene rifiutata. Il tema resta valido in locale e
+// non si accende l'errore di sincronizzazione della libreria, che non c'entra.
+const savePrefs = async () => {
+  if (!applyingRemotePrefs) prefsTimestamp = Date.now();
+  savePrefsLocal();
+  if (applyingRemotePrefs || !firebaseEnabled || !prefsDocRef) return true;
+  try {
+    await prefsDocRef.set({ data: themePrefs, ts: prefsTimestamp, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+    return true;
+  } catch (e) {
+    console.warn('Tema non sincronizzato (regole Firestore da aggiornare?):', e?.code || e);
+    return false;
+  }
+};
+const pushLocalPrefs = () => {
+  if (!firebaseEnabled || !prefsDocRef || applyingRemotePrefs) return;
+  prefsDocRef.set({ data: themePrefs, ts: prefsTimestamp, updatedAt: firebase.firestore.FieldValue.serverTimestamp() })
+    .catch((e) => console.warn('Tema non sincronizzato:', e?.code || e));
+};
+const listenToPrefs = () => {
+  if (!firebaseEnabled || !prefsDocRef) return;
+  unsubPrefs = prefsDocRef.onSnapshot((doc) => {
+    if (!doc.exists) {
+      // Nessun documento ancora: sale il tema scelto qui, se e' stato scelto.
+      if (prefsTimestamp > 0) pushLocalPrefs();
+      return;
+    }
+    const remote = normalizePrefs(doc.data().data);
+    const remoteTs = doc.data().ts || 0;
+    if (JSON.stringify(remote) === JSON.stringify(themePrefs)) return;
+    if (remoteTs < prefsTimestamp) { pushLocalPrefs(); return; }
+    applyingRemotePrefs = true;
+    themePrefs = remote;
+    prefsTimestamp = remoteTs;
+    savePrefsLocal();
+    applyingRemotePrefs = false;
+    applyActiveTheme();
+  }, (err) => console.warn('Tema non sincronizzato (regole Firestore da aggiornare?):', err?.code || err));
+};
+
+// ---------- fogli dei temi ----------
+const themeCssLoads = new Map();
+const ensureThemeCss = (id) => {
+  if (!id || id === THEME_DEFAULT) return Promise.resolve(true);
+  if (themeCssLoads.has(id)) return themeCssLoads.get(id);
+  const job = new Promise((resolve) => {
+    // Lo script dell'<head> l'ha gia' messo (e il browser l'ha gia' applicato):
+    // stesso id, nessun secondo download.
+    let link = document.getElementById(`theme-css-${id}`);
+    if (link && link.sheet) { resolve(true); return; }
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.id = `theme-css-${id}`;
+      link.href = `themes/${id}.css${ASSET_V ? `?v=${ASSET_V}` : ''}`;
+      document.head.appendChild(link);
+    }
+    link.addEventListener('load', () => resolve(true), { once: true });
+    link.addEventListener('error', () => resolve(false), { once: true });
+    setTimeout(() => resolve(false), 6000);
+  });
+  themeCssLoads.set(id, job);
+  return job;
+};
+
+// Colore della barra del browser (Android, PWA installata): il fondo del tema.
+const syncThemeColor = () => {
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  if (!/^#[0-9a-f]{6}$/i.test(bg)) return;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
+  try { localStorage.setItem(THEME_BOOT_KEY, `${appliedTheme} ${bg}`); } catch (e) {}
+};
+
+// Scena di fondo e oggetti. Si ricreano a ogni cambio di tema: le animazioni
+// d'ingresso (il sangue che scende, il corno che oscilla) partono cosi' una
+// volta sola, quando il tema arriva.
+const mountThemeDecor = (theme) => {
+  document.querySelectorAll('.theme-scene, .theme-decor, .theme-motto').forEach(el => el.remove());
+  if (theme.scene?.length) {
+    const scene = document.createElement('div');
+    scene.className = 'theme-scene';
+    scene.setAttribute('aria-hidden', 'true');
+    scene.innerHTML = theme.scene.map(n => `<div class="ts-layer ts-${n}"></div>`).join('');
+    document.body.prepend(scene);
+  }
+  for (const [selector, names] of Object.entries(theme.decor || {})) {
+    const host = document.querySelector(selector);
+    if (!host) continue;
+    for (const n of names) {
+      const el = document.createElement('div');
+      el.className = `theme-decor td-${n}`;
+      el.setAttribute('aria-hidden', 'true');
+      host.appendChild(el);
+    }
+  }
+  // Decorativo: il titolo resta TVTRACKER, il motto e' solo colore.
+  if (theme.motto) {
+    document.querySelector('.top-bar .logo')?.insertAdjacentHTML('afterend',
+      `<p class="theme-motto" aria-hidden="true">${escapeHtml(theme.motto)}</p>`);
+  }
+};
+
+const applyTheme = (id) => {
+  const theme = themeById(id);
+  if (appliedTheme === theme.id) return;
+  const wasApplied = appliedTheme !== null;
+  appliedTheme = theme.id;
+  const root = document.documentElement;
+  if (theme.id === THEME_DEFAULT) root.removeAttribute('data-theme');
+  else root.setAttribute('data-theme', theme.id);
+  mountThemeDecor(theme);
+  try { localStorage.setItem(THEME_BOOT_KEY, theme.id); } catch (e) {}
+  ensureThemeCss(theme.id).then(() => { if (appliedTheme === theme.id) syncThemeColor(); });
+  // I testi del tema (stati vuoti) stanno dentro la libreria disegnata.
+  if (wasApplied && scopeInitialised) { updateLibrarySubtitle(); scheduleRender(); }
+};
+const applyActiveTheme = () => applyTheme(themePrefs.theme);
+
+const setTheme = async (id) => {
+  const theme = themeById(id);
+  themePrefs = { ...themePrefs, theme: theme.id };
+  applyTheme(theme.id);
+  await savePrefs();
+};
+const setAutoTheme = async (on) => {
+  themePrefs = { ...themePrefs, autoTheme: !!on };
+  await savePrefs();
+};
+
+// La scheda di una serie con un tema suo si veste da sola (se l'opzione e'
+// accesa e l'app non usa gia' quel tema). Gli attributi bastano: i token si
+// ereditano dal contenitore piu' vicino, e @scope tiene separati gli ornamenti.
+const applySeriesTheme = (modal, tmdbId) => {
+  if (!themePrefs.autoTheme) return;
+  const theme = themeForTmdb(tmdbId);
+  if (!theme || theme.id === appliedTheme) return;
+  modal.dataset.theme = theme.id;
+  modal.classList.add('series-themed');
+  ensureThemeCss(theme.id);
+};
+
+// ---------- pannello di scelta ----------
+const openThemePanel = () => {
+  const ready = THEMES.filter(t => t.ready);
+  const upcoming = THEMES.filter(t => !t.ready).map(t => t.name);
+  const current = themeById(themePrefs.theme).id;
+  const tile = (t) => `<label class="theme-tile${t.id === current ? ' is-current' : ''}">
+      <input type="radio" class="sr-only" name="tvtheme" value="${t.id}"${t.id === current ? ' checked' : ''}>
+      <img class="theme-tile-art" src="assets/themes/${t.id}/preview.svg${ASSET_V ? `?v=${ASSET_V}` : ''}" alt="" width="320" height="180" loading="lazy">
+      <span class="theme-tile-text"><span class="theme-tile-name">${escapeHtml(t.name)}</span><span class="theme-tile-tag">${escapeHtml(t.tagline || '')}</span></span>
+      <i class="fas fa-check theme-tile-check" aria-hidden="true"></i>
+    </label>`;
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay';
+  modal.innerHTML = `<div class="modal-content theme-modal">
+    <div class="modal-header"><h2><i class="fas fa-palette" aria-hidden="true"></i> Tema</h2><button class="modal-close" aria-label="Chiudi">&times;</button></div>
+    <div class="theme-body">
+      <p class="theme-intro">Ogni tema cambia colori, illustrazioni e qualche testo. Puoi tornare al Noir quando vuoi: la scelta segue il tuo account ed entra nel backup.</p>
+      <fieldset class="theme-grid"><legend class="sr-only">Tema dell'app</legend>${ready.map(tile).join('')}</fieldset>
+      ${upcoming.length ? `<p class="theme-upcoming"><i class="fas fa-hourglass-half" aria-hidden="true"></i> In arrivo: ${escapeHtml(upcoming.join(', ').replace(/\.?$/, '.'))}</p>` : ''}
+      <div class="ntf-row theme-auto-row">
+        <span class="ntf-row-icon"><i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i></span>
+        <span class="ntf-row-text"><span class="ntf-row-title" id="themeAutoLabel">Apri ogni serie col suo tema</span><span class="ntf-row-desc">La scheda di una serie che ha un tema si apre con quel tema, anche se l'app ne usa un altro.</span></span>
+        <button type="button" class="ntf-switch" role="switch" aria-checked="${themePrefs.autoTheme}" aria-labelledby="themeAutoLabel" id="themeAutoSwitch"><span class="ntf-switch-knob" aria-hidden="true"></span></button>
+      </div>
+    </div>
+  </div>`;
+  mountModal(modal);
+  const closeModal = () => modal.remove();
+  modal.querySelector('.modal-close').onclick = closeModal;
+  modal.onclick = (e) => { if (e.target === modal) closeModal(); };
+  modal.querySelectorAll('input[name="tvtheme"]').forEach((input) => {
+    input.addEventListener('change', () => {
+      if (!input.checked) return;
+      modal.querySelectorAll('.theme-tile').forEach(l => l.classList.toggle('is-current', l.contains(input)));
+      setTheme(input.value);
+    });
+  });
+  const sw = modal.querySelector('#themeAutoSwitch');
+  sw.onclick = () => {
+    const on = sw.getAttribute('aria-checked') !== 'true';
+    sw.setAttribute('aria-checked', String(on));
+    setAutoTheme(on);
+  };
+};
+
 // ==================== MENU AZIONI DELLA BARRA ====================
 // Un solo ⋮, subito a destra dello switch griglia/lista. Su schermi larghi
 // raccoglie le cinque azioni meno frequenti; sotto i 768px la barra nasconde
@@ -8800,6 +9116,10 @@ const buildActionsMenuItems = () => {
       const field = document.getElementById('newCategoryName');
       if (field) setTimeout(() => field.focus(), 320); // dopo la transizione del pannello
     } },
+    { type: 'separator' },
+    // [v25] Il nome del tema attuale come suggerimento: si vede cosa c'e'
+    // senza aprire il pannello.
+    { icon: 'fa-palette',      label: 'Tema', hint: themeById(themePrefs.theme).name, onSelect: openThemePanel },
     { type: 'separator' },
     { icon: 'fa-share-nodes',  label: 'Condividi lista', onSelect: shareList },
     { icon: 'fa-check-double', label: bulkMode ? 'Esci dalla selezione' : 'Seleziona più serie', onSelect: toggleBulkMode },

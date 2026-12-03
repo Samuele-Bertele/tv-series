@@ -39,10 +39,28 @@
        worker nuovo non prendeva il posto del vecchio (anche due o tre
        aperture). L'HTML arriva sempre dalla rete, quindi l'URL nuovo manca
        dalla cache e i file nuovi arrivano alla prima apertura. -->
-  <link rel="stylesheet" href="styles.css?v=24" />
+  <link rel="stylesheet" href="styles.css?v=25" />
 
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#0a0a0a">
+  <!-- [v25] Tema scelto (Dexter, How I Met Your Mother...). Va applicato PRIMA
+       del primo disegno, altrimenti si vede il Noir per un attimo e poi la
+       pagina cambia colore. tvtracker-theme-boot e' lo specchio che app.js
+       aggiorna a ogni cambio: "id" oppure "id #colore". Il foglio entra con
+       document.write perche' cosi' blocca il disegno come quello qui sopra;
+       un <link> aggiunto da script non lo farebbe. Solo lettere minuscole
+       nell'id: nient'altro arriva dentro l'HTML. -->
+  <script>
+    (function () {
+      try {
+        var m = /^([a-z]{2,20})(?: (#[0-9a-fA-F]{6}))?$/.exec(localStorage.getItem('tvtracker-theme-boot') || '');
+        if (!m || m[1] === 'noir') return;
+        document.documentElement.setAttribute('data-theme', m[1]);
+        document.write('<link rel="stylesheet" id="theme-css-' + m[1] + '" href="themes/' + m[1] + '.css?v=25">');
+        if (m[2]) document.querySelector('meta[name="theme-color"]').setAttribute('content', m[2]);
+      } catch (e) { /* senza localStorage si parte dal Noir */ }
+    })();
+  </script>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
 
@@ -520,8 +538,8 @@
 
 <!-- [v18] Motore delle notifiche: lo stesso file lo carica anche sw.js. Va
      prima di app.js, che lo trova come window.TVNotify. -->
-<script src="notify-core.js?v=24"></script>
-<script src="app.js?v=24"></script>
+<script src="notify-core.js?v=25"></script>
+<script src="app.js?v=25"></script>
 
 </body>
 </html>

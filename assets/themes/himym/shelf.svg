@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 190" width="900" height="190">
+  <defs>
+    <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7a4f2c"/>
+      <stop offset=".35" stop-color="#5e3b20"/>
+      <stop offset="1" stop-color="#3d2514"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a9c8f5"/>
+      <stop offset=".45" stop-color="#4f80d4"/>
+      <stop offset="1" stop-color="#244a8c"/>
+    </linearGradient>
+    <linearGradient id="yel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd84d"/>
+      <stop offset="1" stop-color="#dea511"/>
+    </linearGradient>
+    <linearGradient id="beer" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f0b43c"/>
+      <stop offset="1" stop-color="#b86e14"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" x2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".25"/>
+      <stop offset=".25" stop-color="#fff" stop-opacity=".05"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".18"/>
+    </linearGradient>
+    <linearGradient id="bun" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e3a457"/>
+      <stop offset="1" stop-color="#b8752e"/>
+    </linearGradient>
+  </defs>
+
+  <!-- corno francese (Ted) -->
+  <g fill="none" stroke-linecap="round">
+    <circle cx="70" cy="96" r="27" stroke="url(#blue)" stroke-width="6.5"/>
+    <path d="M50 96a20 20 0 1 1 8 16" stroke="url(#blue)" stroke-width="5"/>
+    <path d="M60 80c-8-6-16-12-26-14" stroke="url(#blue)" stroke-width="3.6"/>
+  </g>
+  <path d="M93 106c10 3 18 8 24 14l-20 8c-2-5-5-9-10-12z" fill="url(#blue)"/>
+  <ellipse cx="110" cy="125" rx="14" ry="5" transform="rotate(-24 110 125)" fill="#1a3466" stroke="#9cc0f2" stroke-width="1.6"/>
+  <g fill="#c7cfdb" stroke="#244a8c" stroke-width=".8">
+    <rect x="62" y="72" width="6" height="9" rx="2"/><rect x="70" y="70" width="6" height="9" rx="2"/><rect x="78" y="72" width="6" height="9" rx="2"/>
+  </g>
+
+  <!-- ombrello giallo (la madre) -->
+  <g transform="rotate(10 196 90)">
+    <path d="M196 40c-26 0-44 16-47 38 4-4 10-6 15-3 4-5 10-6 16-3 4-4 11-5 16-1 5-4 12-3 16 1 6-3 12-2 16 3 5-3 11-1 15 3-3-22-21-38-47-38z" fill="url(#yel)"/>
+    <g fill="none" stroke="#b9860a" stroke-width="1.1" stroke-opacity=".85">
+      <path d="M196 40c-9 10-15 24-16 36M196 40c9 10 15 24 16 36M196 40c-19 8-28 21-31 37M196 40c19 8 28 21 31 37"/>
+    </g>
+    <path d="M168 58c6-8 15-12 24-13" stroke="#fff6cf" stroke-opacity=".7" stroke-width="2" fill="none" stroke-linecap="round"/>
+    <path d="M196 35v5M196 76v52" stroke="#5b4a2a" stroke-width="2.6" stroke-linecap="round"/>
+  </g>
+
+  <!-- cravatta (Barney) appesa al bordo della mensola -->
+  <path d="M288 138h26l-4 12h-18z" fill="#22304f"/>
+  <path d="M292 150h18l9 30-18 9-18-9z" fill="#22304f"/>
+  <g stroke="#8db0ea" stroke-opacity=".75" stroke-width="2.6" stroke-linecap="round">
+    <path d="M287 162l28-10M285 174l34-12M290 185l24-9"/>
+  </g>
+  <path d="M283 156h36" stroke="#c7cfdb" stroke-width="2.4" stroke-linecap="round"/>
+  <!-- bandierina canadese (Robin) -->
+  <ellipse cx="400" cy="127" rx="13" ry="3.5" fill="#2a1a0e"/>
+  <path d="M400 126V58" stroke="#c9b48a" stroke-width="2.4" stroke-linecap="round"/>
+  <rect x="401" y="58" width="54" height="30" fill="#f3efe6"/>
+  <rect x="401" y="58" width="13" height="30" fill="#d52b1e"/>
+  <rect x="442" y="58" width="13" height="30" fill="#d52b1e"/>
+  <path fill="#d52b1e" d="M428 62l-2 4-2-1 1 6-3-3-1 2-3-1 1 4-2 1 6 4-1 2 5-1v5h2v-5l5 1-1-2 6-4-2-1 1-4-3 1-1-2-3 3 1-6-2 1z"/>
+
+  <!-- barattolo di pennelli (Lily) -->
+  <g stroke-linecap="round">
+    <path d="M498 100l-14-40" stroke="#9a6a40" stroke-width="3"/>
+    <path d="M484 60l-4-10" stroke="#d52b1e" stroke-width="5"/>
+    <path d="M510 100l2-46" stroke="#c9b48a" stroke-width="3"/>
+    <path d="M512 54l1-10" stroke="#4f80d4" stroke-width="5"/>
+    <path d="M520 100l16-38" stroke="#7a4f2c" stroke-width="3"/>
+    <path d="M536 62l4-9" stroke="#f2c230" stroke-width="5"/>
+  </g>
+  <path d="M488 94h44v30q0 4-4 4h-36q-4 0-4-4z" fill="url(#glass)" stroke="#e8dcc6" stroke-opacity=".6" stroke-width="1.4"/>
+  <path d="M490 110h40v14q0 3-3 3h-34q-3 0-3-3z" fill="#7fa6d6" fill-opacity=".35"/>
+  <path d="M492 96c2 6 1 10-1 14M528 96c-1 4 0 7 2 10" stroke="#d52b1e" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+
+  <!-- hamburger (Marshall) -->
+  <path d="M590 120h64q2 8-6 8h-52q-8 0-6-8z" fill="url(#bun)"/>
+  <rect x="588" y="110" width="68" height="11" rx="5" fill="#5a2e18"/>
+  <path d="M592 110l10 8 8-8 10 9 10-9 8 8 10-8z" fill="#f2c230"/>
+  <path d="M588 108c4 4 8-2 12 2s8-2 12 2 8-2 12 2 8-2 12 2 8-2 12 2" stroke="#5cae3a" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <path d="M588 106c0-16 16-26 34-26s34 10 34 26z" fill="url(#bun)"/>
+  <g fill="#fff1cf">
+    <ellipse cx="606" cy="92" rx="2" ry="1.2" transform="rotate(-20 606 92)"/>
+    <ellipse cx="620" cy="88" rx="2" ry="1.2"/>
+    <ellipse cx="634" cy="92" rx="2" ry="1.2" transform="rotate(20 634 92)"/>
+    <ellipse cx="614" cy="98" rx="2" ry="1.2"/>
+    <ellipse cx="628" cy="99" rx="2" ry="1.2"/>
+  </g>
+  <path d="M598 92c6-6 14-8 22-8" stroke="#fff" stroke-opacity=".35" stroke-width="2" fill="none" stroke-linecap="round"/>
+
+  <!-- ananas (il mistero) -->
+  <g fill="#4e9a3a">
+    <path d="M730 82l-4-26 6 18 2-24 3 24 6-18-4 26z"/>
+    <path d="M730 84l-16-18 12 8-6-16 10 22z"/>
+    <path d="M730 84l16-18-12 8 6-16-10 22z"/>
+  </g>
+  <ellipse cx="730" cy="106" rx="19" ry="24" fill="#d99a2b"/>
+  <g stroke="#9a6416" stroke-width="1.3" fill="none" stroke-opacity=".9">
+    <path d="M714 92l30 30M712 104l22 22M722 84l26 26M746 92l-30 30M748 104l-22 22M738 84l-26 26"/>
+  </g>
+  <path d="M719 96c2-6 6-10 11-12" stroke="#ffe08a" stroke-opacity=".55" stroke-width="2" fill="none" stroke-linecap="round"/>
+
+  <!-- pinta (il bar) -->
+  <path d="M812 74h38l-4 54h-30z" fill="url(#beer)"/>
+  <path d="M810 66h42v12h-42z" fill="#fbf1dc" rx="4"/>
+  <path d="M810 70c4-8 10-6 14-4 4-6 12-6 16-1 4-4 12-2 12 4" fill="#fbf1dc"/>
+  <path d="M812 74h38l-4 54h-30z" fill="url(#glass)" stroke="#f3e6d3" stroke-opacity=".45" stroke-width="1.4"/>
+  <g fill="#ffe7b0" fill-opacity=".7">
+    <circle cx="822" cy="112" r="1.4"/><circle cx="830" cy="98" r="1.2"/><circle cx="838" cy="116" r="1.4"/><circle cx="826" cy="88" r="1"/>
+  </g>
+
+  <!-- mensola -->
+  <path d="M0 128h900v6H0z" fill="#9a6a40"/>
+  <path d="M0 134h900v12H0z" fill="url(#wood)"/>
+  <path d="M0 146h900" stroke="#1a0f08" stroke-width="2"/>
+  <g stroke="#2a1a0e" stroke-opacity=".55" fill="none">
+    <path d="M30 138c120-2 260 3 400-1s300 2 440 0"/>
+  </g>
+  <g fill="#262626" stroke="#4a4a4a" stroke-width="1">
+    <path d="M150 146h8v30h-8zM158 146l22 0-22 26z"/>
+    <path d="M742 146h8v30h-8zM742 146l-22 0 22 26z"/>
+  </g>
+</svg>

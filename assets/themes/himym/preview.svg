@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="320" height="180">
+  <defs>
+    <linearGradient id="brass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f6d77a"/>
+      <stop offset=".5" stop-color="#b8860b"/>
+      <stop offset="1" stop-color="#6e4b0b"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a9c8f5"/>
+      <stop offset="1" stop-color="#2f5aa8"/>
+    </linearGradient>
+    <radialGradient id="lamp" cx=".2" cy="0" r=".7">
+      <stop offset="0" stop-color="#f2aa3c" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#f2aa3c" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="p1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a3a22"/><stop offset="1" stop-color="#1a120d"/></linearGradient>
+    <linearGradient id="p2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22304f"/><stop offset="1" stop-color="#0e1424"/></linearGradient>
+    <linearGradient id="p3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a4a14"/><stop offset="1" stop-color="#1e150a"/></linearGradient>
+    <linearGradient id="p4" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a2a2a"/><stop offset="1" stop-color="#170d0d"/></linearGradient>
+  </defs>
+  <rect width="320" height="180" fill="#1a120d"/>
+  <rect width="320" height="180" fill="url(#lamp)"/>
+  <g fill="#120c09">
+    <rect x="0" y="148" width="22" height="32"/><rect x="20" y="138" width="18" height="42"/><rect x="40" y="152" width="30" height="28"/>
+    <rect x="248" y="142" width="20" height="38"/><rect x="268" y="128" width="16" height="52"/><rect x="271" y="120" width="10" height="10"/><path d="M276 120l0-12 1 12z"/>
+    <rect x="286" y="146" width="34" height="34"/>
+  </g>
+  <rect x="10" y="10" width="300" height="58" rx="6" fill="#20160f" stroke="#3a2a1d"/>
+  <rect x="10" y="60" width="300" height="5" fill="url(#brass)"/>
+  <text x="22" y="40" font-family="Unbounded, 'Arial Black', Arial, sans-serif" font-weight="800" font-size="17" fill="#f2c230" letter-spacing="-.4">TVTRACKER</text>
+  <rect x="22" y="47" width="86" height="4" rx="2" fill="#c9b89f" fill-opacity=".8"/>
+  <path d="M260 14l-16 18M260 14l14 18" stroke="#d8c3a0" stroke-width=".8" fill="none"/>
+  <g fill="none" stroke="url(#blue)" stroke-linecap="round">
+    <circle cx="258" cy="40" r="15" stroke-width="4"/>
+    <path d="M247 40a11 11 0 1 1 4 9" stroke-width="3"/>
+  </g>
+  <path d="M271 46c6 2 11 5 14 9l-11 5c-1-3-3-5-6-7z" fill="url(#blue)"/>
+  <rect x="12" y="78" width="70" height="16" rx="2" fill="#1f2a22" stroke="#6b4426" stroke-width="2"/>
+  <rect x="20" y="84" width="46" height="4" rx="2" fill="#efe9dc" fill-opacity=".85"/>
+  <circle cx="94" cy="86" r="7" fill="#d8c6a1" stroke="#b39a6f"/>
+  <g>
+    <rect x="12" y="102" width="68" height="68" rx="5" fill="url(#p1)" transform="rotate(-1.5 46 136)"/>
+    <rect x="88" y="102" width="68" height="68" rx="5" fill="url(#p2)"/>
+    <rect x="164" y="102" width="68" height="68" rx="5" fill="url(#p3)"/>
+    <rect x="240" y="102" width="68" height="68" rx="5" fill="url(#p4)"/>
+  </g>
+  <g fill="#f3e6d3">
+    <path d="M16 106h12v6l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5-2 1.5z"/>
+    <path d="M92 106h12v6l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5-2 1.5z"/>
+    <path d="M168 106h12v6l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5-2 1.5z"/>
+    <path d="M244 106h12v6l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5-2 1.5z"/>
+  </g>
+  <g fill="#fff" fill-opacity=".85">
+    <rect x="18" y="150" width="34" height="5" rx="2.5"/><rect x="94" y="150" width="44" height="5" rx="2.5"/>
+    <rect x="170" y="150" width="36" height="5" rx="2.5"/><rect x="246" y="150" width="30" height="5" rx="2.5"/>
+  </g>
+  <circle cx="66" cy="156" r="10" fill="#d8c6a1"/>
+  <circle cx="66" cy="156" r="6.5" fill="#1a120d" stroke="#2ecc71" stroke-width="2"/>
+  <circle cx="292" cy="156" r="10" fill="#d8c6a1"/>
+  <circle cx="292" cy="156" r="6.5" fill="#1a120d" stroke="#f5a623" stroke-width="2"/>
+  <rect x="170" y="160" width="40" height="3" rx="1.5" fill="#f2c230" fill-opacity=".25"/>
+  <rect x="170" y="160" width="24" height="3" rx="1.5" fill="#f0b43c"/>
+  <rect x="192" y="160" width="4" height="3" fill="#fbf1dc"/>
+  <path d="M134 116c-8 0-13 5-14 11 1-1 2.5-1.2 3.6-.6 1-1.2 2.4-1.4 3.6-.6 1.3-1 3-1 4.3 0 1.4-1 3-.8 4.2.4 1.4-.8 2.8-.6 3.8.4-1-6-6-11-14-11z" fill="#f2c230"/>
+  <path d="M134 126v9c0 2-3 2-3 0" stroke="#5b4a2a" stroke-width="1.2" fill="none"/>
+</svg>

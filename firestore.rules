@@ -23,23 +23,26 @@ service cloud.firestore {
 
     // ------------------------------------------------------------------
     // LIBRERIA PERSONALE - l'unica cosa che l'app legge e scrive.
-    // Un utente vede e modifica solo i propri tre documenti. L'elenco chiuso
-    // di docId impedisce di usare il proprio ramo come spazio libero.
+    // Un utente vede e modifica solo i propri documenti. L'elenco chiuso di
+    // docId impedisce di usare il proprio ramo come spazio libero.
+    // [v25] 'prefs': il tema scelto ({ theme, autoTheme }), stessa forma degli
+    // altri tre. Finche' queste regole non sono pubblicate l'app tiene il tema
+    // solo in locale, senza errori.
     // ------------------------------------------------------------------
     match /users/{userId}/tvtracker/{docId} {
       allow read: if request.auth != null
                   && request.auth.uid == userId
-                  && docId in ['shows', 'ratings', 'watchdata'];
+                  && docId in ['shows', 'ratings', 'watchdata', 'prefs'];
 
       allow create, update: if request.auth != null
                             && request.auth.uid == userId
-                            && docId in ['shows', 'ratings', 'watchdata']
+                            && docId in ['shows', 'ratings', 'watchdata', 'prefs']
                             && request.resource.data.keys().hasOnly(['data', 'ts', 'updatedAt']);
 
       // [NUOVO] Serve al pulsante "Elimina account e dati nel cloud". Senza,
       // l'utente non aveva modo di rimuovere i propri dati e gli account
       // anonimi lasciavano documenti orfani per sempre. Resta limitato ai
-      // propri tre documenti.
+      // propri documenti.
       allow delete: if request.auth != null && request.auth.uid == userId;
     }
 

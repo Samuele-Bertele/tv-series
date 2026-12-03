@@ -41,6 +41,8 @@ Libreria e gestore di serie TV. App web statica (PWA), senza build: si apre
 | `notify-core.js` | Motore delle notifiche, condiviso: lo caricano sia `index.html` sia `sw.js` |
 | `badge-96.png` | Icona monocromatica della barra di stato Android per le notifiche |
 | `manifest.json` | Manifest PWA |
+| `themes/<id>.css` | [v25] Un foglio per tema (Dexter, How I Met Your Mother...): token e ornamenti, caricato solo se il tema e' in uso |
+| `assets/themes/<id>/` | [v25] Immagini dei temi e anteprime del pannello di scelta. I sorgenti grezzi e i prompt stanno in `.asset-src/`, fuori dal repository |
 | `fonts/` | Sora e Unbounded (variabili, woff2) con le licenze OFL: serviti dal sito, non da Google Fonts |
 | `vendor/fontawesome/` | Font Awesome Free 6.4.0, solo base + solid, con la licenza: servito dal sito, non da cdnjs |
 | `data/default-data.json` | Categorie **vuote**: punto di partenza dei nuovi account e del Reset fatto da dentro un account |
@@ -209,8 +211,9 @@ sola dentro `guest` da `migrateLegacyStorage()`, che gira prima di ogni lettura.
 ### Cose rimosse di proposito
 
 - **Tema chiaro.** Illeggibile in troppi punti (il testo dorato stava a 1.44:1
-  su fondo crema). Rimosso il blocco `[data-theme="light"]`, il pulsante, lo
-  script pre-paint e `THEME_KEY`. L'app è solo scura.
+  su fondo crema). Rimosso il blocco `[data-theme="light"]`, il pulsante e
+  `THEME_KEY`. Dalla v25 ci sono i temi delle serie, ma sono tutti scuri: i
+  test bloccano un tema chiaro e qualsiasi coppia testo/fondo sotto AA.
 - **Barra sticky.** Provata e tolta: scorrendo scattava, perché il
   `backdrop-filter: blur()` su un elemento appiccicato si ridipinge a ogni
   frame di scorrimento. Non vale il prezzo.
@@ -258,6 +261,30 @@ Cloudflare Functions) che tenga la chiave lato server. Finché non c'è, è una
 scelta consapevole.
 
 ## Convenzioni interne
+
+**Temi delle serie (v25).** Il Noir sono i token di `:root` e `styles.css`
+non nomina nessun tema. Ogni tema sta in `themes/<id>.css`:
+- i token in `[data-theme="<id>"] { … }`, tutti quelli del contratto
+  (l'elenco e' in `tests/run.js`, gruppo 9i), derivati compresi
+  (`--accent-glow`, `--gold-glow`): una `var()` dentro un token si risolve dove
+  e' dichiarato, e la scheda di una serie con il suo tema li erediterebbe
+  dall'app;
+- gli ornamenti dentro `@scope ([data-theme="<id>"]) to (:scope [data-theme])`:
+  il limite impedisce che gli ornamenti del tema dell'app entrino nella scheda
+  vestita col tema della serie;
+- `@keyframes` con un prefisso del tema (`dx-`, `hm-`) e una regola
+  `prefers-reduced-motion` che sceglie lo stato finale giusto;
+- immagini in `assets/themes/<id>/` con URL relativi, entro 400 KB per tema.
+  Gli oggetti fisici e il sangue vanno fatti come immagini fotorealistiche
+  generate da zero (vedi la skill `tvtracker-theme-assets`), non disegnati
+  in SVG; icone, linee, bordi e maschere restano CSS/SVG.
+I protagonisti non si disegnano: entrano attraverso i loro oggetti. Scena di
+fondo (`.theme-scene`) e oggetti (`.theme-decor`) li crea `mountThemeDecor` da
+`THEMES` in `app.js`; tutto quello che si ridisegna (card, categorie) si
+decora con gli pseudo-elementi. La preferenza vale per identita'
+(`scopedKey('prefs')`), sale su Firestore nel documento `prefs` ed entra nel
+backup; `tvtracker-theme-boot` e' solo lo specchio letto dallo script
+nell'`<head>` prima del primo disegno.
 
 **Scale.** Font, spazi e raggi passano da `--fs-*`, `--space-*`, `--radius-*`.
 Le dimensioni del testo sono in `rem`, non in px, perche' chi ingrandisce il
