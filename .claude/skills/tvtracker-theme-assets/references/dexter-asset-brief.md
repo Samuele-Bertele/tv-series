@@ -1,5 +1,10 @@
 # Brief di esempio — tema Dexter
 
+> Stato v26: `plastic`, `drips`, `drop`, `slide`, `knife` sono fatti (render procedurale,
+> vedi `assets/themes/dexter/manifest.json`). Restano SVG e aspettano una foto gratuita:
+> `tools` (rotolo degli attrezzi) e `slidebox` (scatola dei vetrini). Per i generatori gratuiti
+> sostituisci "blood" con "dark red paint" nei prompt.
+
 Esempio di lista asset per il caso pilota. Claude Code deve verificarla contro il tema reale
 (Fase A) e adattarla: aggiungere ciò che serve davvero, togliere ciò che non ha un posto nel layout.
 

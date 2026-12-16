@@ -2,7 +2,7 @@
 """
 process_asset.py — post-produzione degli asset grafici dei temi TVTRACKER.
 
-Prende un'immagine generata (Higgsfield, Midjourney, Firefly, foto, render Blender...)
+Prende un'immagine generata (foto Unsplash/Pexels, texture Poly Haven, Bing/Gemini, render procedurale...)
 e produce file WebP (e opzionalmente AVIF) pronti per il web:
 
   1. estrae la trasparenza (alpha) se richiesto
@@ -27,7 +27,7 @@ Esempi:
 
   python process_asset.py raw/knife.png --out assets/themes/dexter \
       --name knife --alpha rembg --widths 400 800 --max-kb 60 \
-      --manifest assets/themes/dexter/manifest.json --source "higgsfield:<model>" \
+      --manifest assets/themes/dexter/manifest.json --source "unsplash:<url>" \
       --prompt-file raw/knife.prompt.txt
 
 Exit code: 0 = ok, 1 = almeno un file oltre il budget (rigenera più semplice o riduci le larghezze).
@@ -129,7 +129,7 @@ def main() -> int:
     ap.add_argument("--no-trim", action="store_true", help="non ritagliare i bordi trasparenti")
     ap.add_argument("--pad", type=int, default=4, help="margine (px) lasciato dopo il ritaglio")
     ap.add_argument("--manifest", type=Path, help="manifest.json del tema da aggiornare")
-    ap.add_argument("--source", default="", help="provenienza, es. higgsfield:<modello> o blender")
+    ap.add_argument("--source", default="", help="provenienza, es. unsplash:<url>, polyhaven:<nome>, procedurale:<script>")
     ap.add_argument("--prompt-file", type=Path, help="file di testo con il prompt usato")
     ap.add_argument("--role", default="", help="ruolo nel layout, es. header-drip, card-splatter, hero-object")
     args = ap.parse_args()
@@ -187,11 +187,14 @@ def main() -> int:
         if args.manifest.is_file():
             manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
         prompt = args.prompt_file.read_text(encoding="utf-8").strip() if args.prompt_file else ""
+        # "files": nomi relativi alla cartella del tema (lo controlla tests/run.js)
         entry = {"name": args.name, "role": args.role, "alpha": args.alpha, "source": args.source,
                  "prompt": prompt, "created": date.today().isoformat(),
-                 "files": [{k: f[k] for k in ("path", "format", "width", "height", "kb")} for f in report["files"]]}
+                 "files": [Path(f["path"]).name for f in report["files"]],
+                 "kb": round(sum(f["kb"] for f in report["files"]), 1)}
         manifest["assets"] = [a for a in manifest.get("assets", []) if a.get("name") != args.name] + [entry]
-        manifest["total_kb"] = round(sum(f["kb"] for a in manifest["assets"] for f in a["files"]), 1)
+        manifest["assets"].sort(key=lambda a: a["name"])
+        manifest["total_kb"] = round(sum(a.get("kb", 0) for a in manifest["assets"]), 1)
         args.manifest.parent.mkdir(parents=True, exist_ok=True)
         args.manifest.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         report["manifest"] = args.manifest.as_posix()

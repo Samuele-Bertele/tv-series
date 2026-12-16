@@ -1,0 +1,70 @@
+{
+  "theme": "dexter",
+  "assets": [
+    {
+      "name": "drips",
+      "role": "colature dal bordo della barra (td-drips), ripetute in orizzontale",
+      "alpha": "keep",
+      "source": "procedurale:render_dexter.py",
+      "prompt": "",
+      "created": "2026-12-16",
+      "files": [
+        "drips@640.webp",
+        "drips@1280.webp"
+      ],
+      "kb": 34.3
+    },
+    {
+      "name": "drop",
+      "role": "goccia: motto e card al passaggio",
+      "alpha": "keep",
+      "source": "procedurale:render_dexter.py",
+      "prompt": "",
+      "created": "2026-12-16",
+      "files": [
+        "drop@48.webp"
+      ],
+      "kb": 1.6
+    },
+    {
+      "name": "knife",
+      "role": "coltello nella barra, solo desktop (td-knife)",
+      "alpha": "keep",
+      "source": "procedurale:render_dexter.py",
+      "prompt": "",
+      "created": "2026-12-16",
+      "files": [
+        "knife@380.webp",
+        "knife@760.webp"
+      ],
+      "kb": 7.6
+    },
+    {
+      "name": "plastic",
+      "role": "scena di fondo: teli di plastica (ts-plastic)",
+      "alpha": "keep",
+      "source": "procedurale:render_dexter.py",
+      "prompt": "",
+      "created": "2026-12-16",
+      "files": [
+        "plastic@960.webp",
+        "plastic@1920.webp"
+      ],
+      "kb": 134.8
+    },
+    {
+      "name": "slide",
+      "role": "vetrino nella barra (td-slide) e icona delle categorie",
+      "alpha": "keep",
+      "source": "procedurale:render_dexter.py",
+      "prompt": "",
+      "created": "2026-12-16",
+      "files": [
+        "slide@280.webp",
+        "slide@560.webp"
+      ],
+      "kb": 15.8
+    }
+  ],
+  "total_kb": 194.1
+}

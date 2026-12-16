@@ -7,6 +7,13 @@
    sangue, vetrini con la goccia, il coltello, il rotolo degli attrezzi, la
    scatola dei vetrini (le epopee sono i trofei), i segnaprove gialli.
 
+   [v26] Teli, colature, goccia, vetrino e coltello sono immagini raster con
+   luce e volume (WebP con trasparenza, 1x/2x con image-set), renderizzate da
+   .claude/skills/tvtracker-theme-assets/scripts/render_dexter.py; provenienza
+   e pesi in assets/themes/dexter/manifest.json. Restano SVG le linee
+   (fili), le icone (slide-chip) e gli oggetti in attesa di una foto vera
+   (rotolo degli attrezzi, scatola dei vetrini).
+
    Regole della casa (vedi styles.css, [v25] TEMI):
    - i token stanno in [data-theme="dexter"] e valgono anche per la scheda
      di una serie Dexter aperta con un altro tema (tema automatico);
@@ -94,9 +101,13 @@
 
   /* ---------- scena: la stanza avvolta nella plastica ---------- */
   .ts-plastic {
-    background-image: url(../assets/themes/dexter/plastic.svg);
-    background-size: 100% 100%;
-    opacity: 0.5;
+    background-image: url(../assets/themes/dexter/plastic@960.webp);
+    background-size: cover;
+    background-position: center top;
+    opacity: 0.55;
+  }
+  @media (min-width: 961px) {
+    .ts-plastic { background-image: url(../assets/themes/dexter/plastic@1920.webp); }
   }
   /* i fili dell'analisi delle macchie, sul muro a destra */
   .ts-strings {
@@ -125,7 +136,8 @@
   /* il sangue scende dal bordo, una volta, quando arriva il tema */
   .td-drips {
     top: 0; left: 0; right: 0; height: 150px;
-    background: url(../assets/themes/dexter/drips.svg) 0 0 / 640px 150px repeat-x;
+    background: url(../assets/themes/dexter/drips@640.webp) 0 0 / 640px 150px repeat-x;
+    background-image: image-set(url(../assets/themes/dexter/drips@640.webp) 1x, url(../assets/themes/dexter/drips@1280.webp) 2x);
     /* piu' tenue dietro la colonna dei testi, piena sul lato del mosaico */
     -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,0.5) 0, rgba(0,0,0,0.5) 360px, #000 560px);
             mask-image: linear-gradient(90deg, rgba(0,0,0,0.5) 0, rgba(0,0,0,0.5) 360px, #000 560px);
@@ -133,16 +145,18 @@
   }
   .td-slide {
     --r: -9deg;
-    right: 92px; top: 40px; width: 260px; height: 84px;
-    background: url(../assets/themes/dexter/slide.svg) center / contain no-repeat;
+    right: 92px; top: 40px; width: 260px; height: 88px;
+    background: url(../assets/themes/dexter/slide@280.webp) center / contain no-repeat;
+    background-image: image-set(url(../assets/themes/dexter/slide@280.webp) 1x, url(../assets/themes/dexter/slide@560.webp) 2x);
     transform: rotate(var(--r));
     filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.55));
     animation: dx-settle 0.9s 1.2s cubic-bezier(0.16, 1, 0.3, 1) both;
   }
   .td-knife {
     --r: 7deg;
-    right: 36px; bottom: 30px; width: 330px; height: 63px;
-    background: url(../assets/themes/dexter/knife.svg) center / contain no-repeat;
+    right: 36px; bottom: 34px; width: 380px; height: 44px;
+    background: url(../assets/themes/dexter/knife@380.webp) center / contain no-repeat;
+    background-image: image-set(url(../assets/themes/dexter/knife@380.webp) 1x, url(../assets/themes/dexter/knife@760.webp) 2x);
     transform: rotate(var(--r));
     filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.6));
     animation: dx-settle 0.9s 1.5s cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -151,7 +165,7 @@
   .theme-motto { color: #9fb0b5; }
   .theme-motto::before {
     content: ''; display: inline-block; width: 9px; height: 13px; margin-right: 8px; vertical-align: -1px;
-    background: url(../assets/themes/dexter/drop.svg) center / contain no-repeat;
+    background: url(../assets/themes/dexter/drop@48.webp) center / contain no-repeat;
   }
 
   /* ---------- caricamento: una scia di sangue ---------- */
@@ -163,6 +177,7 @@
 
   /* ---------- categorie: vetrino + segnaprove ---------- */
   .category-toggle::before {
+    /* icona: resta vettoriale (a 34px il vetrino fotografico diventa una barretta grigia) */
     width: 34px; height: 14px; border-radius: 0;
     background: url(../assets/themes/dexter/slide-chip.svg) center / contain no-repeat;
   }
@@ -187,8 +202,8 @@
   /* una goccia scende sulla locandina al passaggio */
   .show-card::after {
     content: ''; position: absolute; top: 0; left: 30%;
-    width: 13px; height: 18px; z-index: 3; pointer-events: none; opacity: 0;
-    background: url(../assets/themes/dexter/drop.svg) center / contain no-repeat;
+    width: 13px; height: 19px; z-index: 3; pointer-events: none; opacity: 0;
+    background: url(../assets/themes/dexter/drop@48.webp) center / contain no-repeat;
     filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
   }
   .show-card:nth-child(3n+2)::after { left: 64%; }
@@ -244,7 +259,7 @@
   /* ---------- schermi stretti ---------- */
   @media (max-width: 900px) {
     .td-knife { display: none; }
-    .td-slide { right: 18px; top: 18px; width: 150px; height: 49px; opacity: 0.85; }
+    .td-slide { right: 18px; top: 18px; width: 150px; height: 51px; opacity: 0.85; }
     .td-drips {
       height: 96px;
       -webkit-mask-image: linear-gradient(#000 30px, rgba(0,0,0,0.35) 70px, transparent 96px);

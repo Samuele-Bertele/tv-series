@@ -37,17 +37,26 @@ assets/themes/<theme-id>/          # pubblicato su GitHub Pages
 
 Nomi in kebab-case che descrivono il ruolo, non il contenuto generico (`card-splatter`, non `blood2`).
 
-## 3. Generazione degli asset
+## 3. Da dove prendere gli asset (costo zero)
 
-Strumento preferito in Claude Code: **Higgsfield MCP** (`generate_image`, `estimate_image_cost`).
-Se non è connesso: prepara i prompt e chiedi all'utente di generare le immagini a mano
-(Higgsfield web, Midjourney, Firefly) mettendole in `.asset-src/<theme-id>/`. Non ripiegare su
-disegni in CSS/SVG e non usare placeholder spacciandoli per definitivi.
+Il progetto non usa servizi a pagamento. In ordine di preferenza:
 
-Prima di generare:
-1. Stima il costo di tutto il lotto e mostralo all'utente con il totale. Non superare il budget dichiarato nel prompt.
-2. Per ogni asset genera 2–4 varianti, scegli la migliore e scrivi in una riga perché.
-3. Salva il prompt usato in `.asset-src/<theme-id>/<nome>.prompt.txt`.
+1. **Render procedurale** (`scripts/render_dexter.py`): liquidi, vetro, metallo semplice, teli,
+   texture. Forma da campo di altezza + luce calcolata (assorbimento, speculare, riflesso di una
+   finestra). È la fonte di colature, goccia, vetrino, coltello e teli del tema Dexter. Per un nuovo
+   tema copia lo script in `render_<tema>.py` e riusa `shade_liquid`, `liquid_volume`, `env_studio`.
+2. **Texture CC0** da Poly Haven o ambientCG (metallo, cemento, carta, tessuto).
+3. **Foto gratuite** da Unsplash o Pexels per oggetti complessi (attrezzi, scatole, oggetti di scena
+   generici), meglio se su sfondo semplice: si scontornano con `--alpha rembg`.
+4. **Generatori gratuiti** (Bing Image Creator, Gemini app) con i prompt qui sotto. Bing: solo uso
+   personale. Per i liquidi scrivi "dark red paint" e non "blood": i filtri bloccano spesso la
+   seconda parola, il risultato visivo è lo stesso.
+
+Le immagini scaricate dall'utente arrivano in `.asset-src/<theme-id>/` (non committata), con un
+file `<nome>.source.txt` che dice da dove vengono (URL e licenza).
+Mai disegni in CSS/SVG al posto di un oggetto realistico, mai placeholder spacciati per definitivi.
+
+Per ogni asset scegli la versione migliore e scrivi in una riga perché.
 
 Template di prompt (in inglese, i generatori rendono meglio):
 
@@ -78,9 +87,15 @@ Vedi `references/dexter-asset-brief.md` come esempio di brief completo.
 python .claude/skills/tvtracker-theme-assets/scripts/process_asset.py \
   .asset-src/dexter/drip-header.png --out assets/themes/dexter --name drip-header \
   --alpha white --widths 800 1600 --max-kb 90 \
-  --manifest assets/themes/dexter/manifest.json --source "higgsfield:<modello>" \
+  --manifest assets/themes/dexter/manifest.json --source "unsplash:<url-della-foto>" \
   --role header-drip --prompt-file .asset-src/dexter/drip-header.prompt.txt
 ```
+
+Per i render procedurali (già con trasparenza): `--alpha keep`, e `--no-trim` per le strisce che si
+ripetono in orizzontale (il ritaglio romperebbe la ripetizione).
+Nel manifest `files` sono nomi relativi alla cartella del tema (lo controlla `tests/run.js`).
+Lo script non ingrandisce mai: se il sorgente è più stretto della larghezza 2x, il file "@2x" resta
+alla larghezza del sorgente.
 
 Exit code 1 = file oltre il budget → rigenera con una composizione più semplice o riduci le larghezze.
 Dipendenze: `pip install pillow numpy` (+ `"rembg[cpu]"` solo per `--alpha rembg`).
@@ -102,6 +117,7 @@ Controlla sempre il risultato su sfondo scuro (aloni chiari ai bordi = alpha sba
 - **Caricamento solo quando serve.** Il browser scarica un `background-image` solo se il selettore
   corrisponde: lega ogni asset al selettore del tema (es. `[data-theme="dexter"]`) e i temi non attivi
   non pesano nulla. Niente `<img>` decorativi nell'HTML.
+- **Icone sotto i ~40px** restano SVG: un oggetto fotografico rimpicciolito diventa una macchia.
 - **Densità.** Usa `image-set()` per 1x/2x e, se hai l'AVIF, per il formato:
   `image-set(url("…@800.avif") type("image/avif") 1x, url("…@800.webp") type("image/webp") 1x, …)`
   con un `background-image` WebP semplice prima, come fallback.
