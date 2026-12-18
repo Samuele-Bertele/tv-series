@@ -1,6 +1,10 @@
 // TVTRACKER — service worker
 // Va posizionato nella stessa cartella di index.html (la registrazione usa './sw.js')
 //
+// [v26] Tema Dexter: teli, colature, goccia, vetrino e coltello diventano
+// immagini WebP con trasparenza (assets/themes/dexter/*.webp) al posto degli
+// SVG disegnati. Cambiato themes/dexter.css; stesse regole di cache del v25.
+//
 // [v25] Temi ispirati alle serie, oltre al Noir: Dexter (teli di plastica,
 // colate di sangue che scendono dalla barra, vetrino e coltello, segnaprove
 // gialli sulle categorie, rotolo degli attrezzi) e How I Met Your Mother
@@ -179,7 +183,7 @@
 // Ora l'HTML resta network-first (deve poter cambiare subito), mentre
 // styles.css e app.js passano dal ramo cache-first: si scaricano una volta sola
 // e cambiano solo quando cambia VERSION.
-const VERSION = 'v25';
+const VERSION = 'v26';
 const CACHE = `tvtracker-${VERSION}`;
 // [v25] Fogli e immagini dei temi in una cache a parte: si riempie solo con il
 // tema che si usa davvero (niente precache di tutti i temi) e non cresce oltre
