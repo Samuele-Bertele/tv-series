@@ -1,0 +1,210 @@
+/* =====================================================================
+   TVTRACKER — tema THE WALKING DEAD: dopo la caduta
+   ---------------------------------------------------------------------
+   Colori sbiaditi da pellicola 16 mm e grana più forte, la ruggine come
+   accento, il cachi stinto al posto dell'oro, testo color osso. Gli oggetti:
+   la città in rovina col cavalcavia spezzato nella foschia, i corvi, le assi
+   inchiodate in croce sulla barra come su una finestra, la katana, i segni
+   dei sopravvissuti a vernice spray. Niente personaggi, niente oggetti
+   riconoscibili come marchio della serie.
+
+   Immagini raster renderizzate da render_twd.py; provenienza e pesi in
+   assets/themes/twd/manifest.json.
+   ===================================================================== */
+
+[data-theme="twd"] {
+  color-scheme: dark;
+  --bg: #121410;
+  --bg-soft: #161813;
+  --bg-card: #1b1d17;
+
+  /* ruggine e sangue secco */
+  --accent: #b0441f;
+  --accent-hover: #c04f27;
+  --accent-light: #d0623a;
+  --accent-dark: #7a2c12;
+  --accent-rgb: 176, 68, 31;
+  --accent-glow: rgba(176, 68, 31, 0.3);
+  --accent-text: #e0714a;
+  --on-accent: #ffffff;
+
+  /* cachi stinto al posto dell'oro */
+  --gold: #bfae74;
+  --gold-dark: #8f8150;
+  --gold-light: #ddd0a0;
+  --gold-rgb: 191, 174, 116;
+  --gold-glow: rgba(191, 174, 116, 0.3);
+  --gold-text: #bfae74;
+  --gold-text-soft: #b3a36b;
+
+  --text: #e2ded2;
+  --text-muted: #a09c8e;
+
+  --info: #c2c4b4;
+  --info-deep: #888b7a;
+  --info-rgb: 194, 196, 180;
+  --rec: #cbc3b6;
+  --rec-strong: #ece6dc;
+  --rec-rgb: 203, 195, 182;
+
+  --panel: linear-gradient(135deg, #161813 0%, #1c1f18 100%);
+  --panel-modal: linear-gradient(135deg, #1c1f18 0%, #10120e 100%);
+  --panel-nav: linear-gradient(180deg, #181a15 0%, #10120e 100%);
+  --panel-border: #2a2d24;
+  --panel-border-strong: #33372c;
+  --pop: #20231b;
+  --pop-alt: #1b1d17;
+  --pop-border: #383c30;
+  --pop-border-soft: #31352a;
+  --panel-solid: #171913;
+  --panel-solid-rgb: 23, 25, 19;
+
+  --row-hover: rgba(176, 68, 31, 0.08);
+  --legend-panel: linear-gradient(160deg, #1f1c12 0%, #17150d 60%, #1f1c12 100%);
+  --legend-title-color: #ffffff;
+  --skeleton-a: #1b1d17;
+  --skeleton-b: #262920;
+  --scrollbar: #4a2a18;
+  --card-glow: 176, 68, 31;
+
+  /* il mosaico come in pellicola: stinto, caldo, granuloso */
+  --hero-opacity: 0.78;
+  --hero-filter: blur(18px) saturate(0.35) sepia(0.3) brightness(0.5) contrast(1.1);
+  --modal-art-0: rgba(28, 31, 24, 0);
+  --modal-art-1: rgba(28, 31, 24, 0.76);
+  --modal-art-2: #1c1f18;
+}
+
+@keyframes wd-nail {
+  0%   { opacity: 0; transform: translateY(-18px) rotate(var(--r, 0deg)); }
+  70%  { opacity: 1; transform: translateY(2px) rotate(var(--r, 0deg)); }
+  100% { opacity: 1; transform: rotate(var(--r, 0deg)); }
+}
+@keyframes wd-slide { from { opacity: 0; transform: translateX(40px) rotate(-4deg); } to { opacity: 1; transform: rotate(-4deg); } }
+
+@scope ([data-theme="twd"]) to (:scope [data-theme]) {
+
+  ::selection { background: rgba(176, 68, 31, 0.8); color: #ffffff; }
+
+  /* grana da pellicola più forte (lo strato c'è già in tutte le pagine) */
+  body::before { opacity: 1; }
+
+  /* ---------- scena: la città dopo la caduta ---------- */
+  .ts-ruins {
+    top: auto; height: 42vh;
+    background: url(../assets/themes/twd/ruins@960.webp) center bottom / cover no-repeat;
+    opacity: 0.8;
+  }
+  @media (min-width: 961px) {
+    .ts-ruins { background-image: url(../assets/themes/twd/ruins@1920.webp); }
+  }
+  .ts-marks {
+    inset: auto; left: 1.5vw; top: 34vh; width: 300px; height: 214px;
+    background: url(../assets/themes/twd/marks@210.webp) center / contain no-repeat;
+    background-image: image-set(url(../assets/themes/twd/marks@210.webp) 1x, url(../assets/themes/twd/marks@420.webp) 2x);
+    transform: rotate(-6deg);
+    opacity: 0.22;
+  }
+  @media (min-width: 1600px) { .ts-marks { opacity: 0.5; } }
+
+  .resume-section, .upcoming-section, .legends-section, .recs-section, .search-bar-wrap {
+    background-color: rgba(var(--panel-solid-rgb), 0.92);
+  }
+  .site-footer { background-color: rgba(var(--panel-solid-rgb), 0.9); border-radius: var(--radius); }
+
+  /* ---------- barra in alto: la finestra sbarrata ---------- */
+  .top-bar::before { background: linear-gradient(90deg, transparent, var(--accent-dark) 20%, var(--accent) 50%, var(--accent-dark) 80%, transparent); }
+  .td-boardA, .td-boardB {
+    right: 34px; width: 430px; height: 54px;
+    background: url(../assets/themes/twd/plank@260.webp) center / 100% 100% no-repeat;
+    background-image: image-set(url(../assets/themes/twd/plank@260.webp) 1x, url(../assets/themes/twd/plank@520.webp) 2x);
+    filter: drop-shadow(0 10px 10px rgba(0, 0, 0, 0.6));
+  }
+  /* due assi in croce, come su una finestra sbarrata */
+  .td-boardA { --r: -15deg; top: 104px; transform: rotate(var(--r)); animation: wd-nail 0.7s 0.5s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+  .td-boardB { --r: 13deg; top: 104px; transform: rotate(var(--r)); animation: wd-nail 0.7s 0.95s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+  .td-katana {
+    right: 58px; bottom: 28px; width: 420px; height: 60px;
+    background: url(../assets/themes/twd/katana@420.webp) center / contain no-repeat;
+    background-image: image-set(url(../assets/themes/twd/katana@420.webp) 1x, url(../assets/themes/twd/katana@840.webp) 2x);
+    transform: rotate(-4deg);
+    filter: drop-shadow(0 10px 12px rgba(0, 0, 0, 0.65));
+    animation: wd-slide 0.9s 1.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .logo { text-shadow: 0 2px 18px rgba(0, 0, 0, 0.9), 0 0 24px rgba(176, 68, 31, 0.3); }
+  .theme-motto { color: #b8b3a4; }
+  .theme-motto::before {
+    content: "\f05b"; font-family: 'Font Awesome 6 Free'; font-weight: 900; font-style: normal;
+    margin-right: 8px; color: var(--accent-text);
+  }
+
+  .loading-bar { background: linear-gradient(90deg, var(--accent-dark), var(--accent-light), var(--accent-dark)); background-size: 200% 100%; }
+
+  /* ---------- categorie: il nome su un'asse inchiodata ---------- */
+  .category-toggle::before { display: none; }
+  .category-label {
+    color: #f1ead8; padding: 6px 26px 5px; letter-spacing: 2px;
+    background: url(../assets/themes/twd/plank@260.webp) center / 100% 100% no-repeat;
+    background-image: image-set(url(../assets/themes/twd/plank@260.webp) 1x, url(../assets/themes/twd/plank@520.webp) 2x);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 6px rgba(0, 0, 0, 0.7);
+  }
+  .category-count {
+    background: transparent; color: var(--gold-text); border: 1.5px solid rgba(191, 174, 116, 0.6);
+    font-family: 'Courier New', ui-monospace, monospace; font-weight: 800;
+  }
+  .category-toggle:hover .category-count { background: rgba(191, 174, 116, 0.14); color: var(--gold-light); }
+  .category-header::after { background: linear-gradient(90deg, var(--accent), rgba(176, 68, 31, 0.2) 60%, transparent); width: 150px; }
+
+  /* ---------- card: locandine stinte, che tornano a colori al passaggio ---------- */
+  .show-card .poster { filter: saturate(0.6) sepia(0.12); transition: filter 0.35s ease; }
+  .show-card:hover .poster { filter: none; }
+  .show-number {
+    background: #e2ded2; color: #1b1d17; border: 0; border-radius: 2px; backdrop-filter: none;
+    font-family: 'Courier New', ui-monospace, monospace; font-weight: 800;
+  }
+  .show-number .legend-crown { color: #7a2c12; }
+  .ep-progress-mini-bar { background: rgba(176, 68, 31, 0.16); }
+  .ep-progress-mini-fill { background: linear-gradient(90deg, var(--accent-dark), var(--accent)); }
+
+  .crown-icon::before, .legend-crown::before, .legend-crown-mini::before { content: "\f54c"; }
+  .legend-seasons-badge { background: linear-gradient(135deg, var(--gold-dark), var(--gold)); color: #1b1708; }
+  .legend-poster { background: #1f1c12; }
+
+  .empty-msg-rich svg { display: none; }
+  .empty-msg-rich::before {
+    content: ''; width: 128px; height: 92px; margin-bottom: 8px;
+    background: url(../assets/themes/twd/marks@210.webp) center / contain no-repeat;
+  }
+
+  .rating-fab .fa-star::before { content: "\f05b"; }
+
+  /* ---------- schede ---------- */
+  .modal-overlay { background: rgba(8, 9, 6, 0.9); }
+  .modal-header { position: relative; }
+  .modal-header::after {
+    content: ''; position: absolute; left: 28px; right: 28px; bottom: -1px; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent) 20%, var(--accent-light) 50%, var(--accent) 80%, transparent);
+  }
+  .modal-content:not(.edit-modal):not(.theme-modal):has(> .modal-body)::after {
+    content: ''; display: block; height: 100px; margin-top: 6px;
+    background: url(../assets/themes/twd/ruins@960.webp) center bottom / cover no-repeat;
+    opacity: 0.8;
+  }
+
+  /* fino a 1024px la barra mette i testi al centro: gli oggetti si fanno piccoli nell'angolo */
+  @media (max-width: 1024px) {
+    .td-katana { display: none; }
+    .td-boardA, .td-boardB { width: 220px; height: 28px; right: 10px; }
+    .td-boardA, .td-boardB { top: 40px; }
+  }
+  @media (max-width: 640px) {
+    .td-boardA, .td-boardB { width: 112px; height: 16px; top: 22px; right: 8px; opacity: 0.9; }
+    .ts-ruins { height: 30vh; }
+    .ts-marks { display: none; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .td-boardA, .td-boardB, .td-katana { animation: none; }
+    .show-card .poster { transition: none; }
+  }
+}

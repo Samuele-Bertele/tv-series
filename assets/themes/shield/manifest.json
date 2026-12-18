@@ -1,0 +1,45 @@
+{
+  "theme": "shield",
+  "assets": [
+    {
+      "name": "folder",
+      "role": "fascicolo con il timbro (piede)",
+      "alpha": "keep",
+      "source": "procedurale:render_shield.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "folder@230.webp",
+        "folder@460.webp"
+      ],
+      "kb": 31.3
+    },
+    {
+      "name": "globe",
+      "role": "globo olografico nella barra (luce propria)",
+      "alpha": "keep",
+      "source": "procedurale:render_shield.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "globe@310.webp",
+        "globe@620.webp"
+      ],
+      "kb": 86.8
+    },
+    {
+      "name": "rail",
+      "role": "bordo di consolle in metallo sul fondo della barra, ripetuto in orizzontale",
+      "alpha": "none",
+      "source": "procedurale:render_shield.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "rail@640.webp",
+        "rail@1280.webp"
+      ],
+      "kb": 1.8
+    }
+  ],
+  "total_kb": 119.9
+}

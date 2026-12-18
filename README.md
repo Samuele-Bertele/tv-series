@@ -41,9 +41,10 @@ Libreria e gestore di serie TV. App web statica (PWA), senza build: si apre
 | `notify-core.js` | Motore delle notifiche, condiviso: lo caricano sia `index.html` sia `sw.js` |
 | `badge-96.png` | Icona monocromatica della barra di stato Android per le notifiche |
 | `manifest.json` | Manifest PWA |
-| `themes/<id>.css` | [v25] Un foglio per tema (Dexter, How I Met Your Mother...): token e ornamenti, caricato solo se il tema e' in uso |
-| `assets/themes/<id>/` | [v25] Immagini dei temi e anteprime del pannello di scelta. I sorgenti grezzi e i prompt stanno in `.asset-src/`, fuori dal repository |
-| `fonts/` | Sora e Unbounded (variabili, woff2) con le licenze OFL: serviti dal sito, non da Google Fonts |
+| `themes/<id>.css` | [v25] Un foglio per tema (Dexter, How I Met Your Mother, Prison Break, Rick and Morty, Disincanto, The Walking Dead, Agents of S.H.I.E.L.D.): token e ornamenti, caricato solo se il tema e' in uso |
+| `assets/themes/<id>/` | [v25] Immagini dei temi (`manifest.json` con la provenienza) e `preview.webp`, l'anteprima del pannello (screenshot 640x360). I sorgenti grezzi stanno in `.asset-src/`, fuori dal repository |
+| `.claude/skills/tvtracker-theme-assets/` | [v26] Standard e strumenti per la grafica dei temi: `scripts/render_kit.py` (luce, metalli, vetro, tubi, sagome) e un `render_<tema>.py` per tema rigenerano le immagini a costo zero; `process_asset.py` le converte in WebP e scrive il manifest |
+| `fonts/` | Sora e Unbounded (variabili, woff2) e Grenze Gotisch 700 (solo latin, per i titoli del tema Disincanto) con le licenze OFL: serviti dal sito, non da Google Fonts |
 | `vendor/fontawesome/` | Font Awesome Free 6.4.0, solo base + solid, con la licenza: servito dal sito, non da cdnjs |
 | `data/default-data.json` | Categorie **vuote**: punto di partenza dei nuovi account e del Reset fatto da dentro un account |
 | `data/Samuele-data.json` | Libreria di partenza dello scomparto **ospite** (formato backup v2): primo avvio e Reset da ospite |
@@ -272,12 +273,23 @@ non nomina nessun tema. Ogni tema sta in `themes/<id>.css`:
 - gli ornamenti dentro `@scope ([data-theme="<id>"]) to (:scope [data-theme])`:
   il limite impedisce che gli ornamenti del tema dell'app entrino nella scheda
   vestita col tema della serie;
-- `@keyframes` con un prefisso del tema (`dx-`, `hm-`) e una regola
-  `prefers-reduced-motion` che sceglie lo stato finale giusto;
+- `@keyframes` con un prefisso del tema (`dx-`, `hm-`, `pb-`, `rm-`, `ds-`,
+  `wd-`, `sh-`) e una regola `prefers-reduced-motion` che sceglie lo stato
+  finale giusto;
+- fuori dal blocco dei token solo `@keyframes`, `@font-face` e lo `@scope`;
+  un font di un tema (Grenze Gotisch in Disincanto) va solo sui titoli, mai
+  su `--font-display`, che finirebbe anche su numeri e statistiche;
+- fino a 1024px la barra in alto centra i testi: sotto quella larghezza gli
+  oggetti hero si rimpiccioliscono nell'angolo in alto a destra (o spariscono),
+  non a 900px;
 - immagini in `assets/themes/<id>/` con URL relativi, entro 400 KB per tema.
   Gli oggetti fisici e il sangue vanno fatti come immagini fotorealistiche
-  generate da zero (vedi la skill `tvtracker-theme-assets`), non disegnati
-  in SVG; icone, linee, bordi e maschere restano CSS/SVG.
+  da zero, a costo zero (render procedurali con `render_kit.py`, vedi la
+  skill `tvtracker-theme-assets`), non disegnati in SVG; icone, linee, bordi
+  e maschere restano CSS/SVG. Niente oggetti di scena che sono marchi della
+  serie (pistola dei portali, aquila dello S.H.I.E.L.D., loghi, titoli);
+- l'anteprima `preview.webp` e' uno screenshot del tema a 1280x720 ridotto a
+  640x360, rifatto quando il tema cambia.
 I protagonisti non si disegnano: entrano attraverso i loro oggetti. Scena di
 fondo (`.theme-scene`) e oggetti (`.theme-decor`) li crea `mountThemeDecor` da
 `THEMES` in `app.js`; tutto quello che si ridisegna (card, categorie) si

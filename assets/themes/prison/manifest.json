@@ -1,0 +1,58 @@
+{
+  "theme": "prison",
+  "assets": [
+    {
+      "name": "barbed",
+      "role": "filo spinato sul bordo alto della barra, ripetuto in orizzontale",
+      "alpha": "keep",
+      "source": "procedurale:render_prison.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "barbed@640.webp",
+        "barbed@1280.webp"
+      ],
+      "kb": 22.9
+    },
+    {
+      "name": "concrete",
+      "role": "muro di cemento del carcere (scena di fondo)",
+      "alpha": "none",
+      "source": "procedurale:render_prison.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "concrete@960.webp",
+        "concrete@1920.webp"
+      ],
+      "kb": 45.0
+    },
+    {
+      "name": "crane",
+      "role": "gru di origami nella barra (oggetto)",
+      "alpha": "keep",
+      "source": "procedurale:render_prison.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "crane@280.webp",
+        "crane@560.webp"
+      ],
+      "kb": 23.2
+    },
+    {
+      "name": "fence",
+      "role": "rete di recinzione in fondo alla pagina, ripetuta in orizzontale",
+      "alpha": "keep",
+      "source": "procedurale:render_prison.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "fence@640.webp",
+        "fence@1280.webp"
+      ],
+      "kb": 118.6
+    }
+  ],
+  "total_kb": 209.7
+}

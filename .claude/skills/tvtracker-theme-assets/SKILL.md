@@ -41,10 +41,17 @@ Nomi in kebab-case che descrivono il ruolo, non il contenuto generico (`card-spl
 
 Il progetto non usa servizi a pagamento. In ordine di preferenza:
 
-1. **Render procedurale** (`scripts/render_dexter.py`): liquidi, vetro, metallo semplice, teli,
-   texture. Forma da campo di altezza + luce calcolata (assorbimento, speculare, riflesso di una
-   finestra). È la fonte di colature, goccia, vetrino, coltello e teli del tema Dexter. Per un nuovo
-   tema copia lo script in `render_<tema>.py` e riusa `shade_liquid`, `liquid_volume`, `env_studio`.
+1. **Render procedurale**: liquidi, vetro, metallo, legno, cemento, sagome, ologrammi. Forma da
+   campo di altezza + luce calcolata (assorbimento, speculare, riflesso di una finestra), sempre
+   con la luce dall'alto a sinistra (`LIGHT`). Gli strumenti stanno in due moduli:
+   - `scripts/render_dexter.py`: `shade_liquid`, `liquid_volume`, `env_studio`, rumore;
+   - `scripts/render_kit.py`: `poly_mask` (antialias), `tube` (fili, corde, cavi), `shade_metal`
+     e `rust_mix`, `shade_diffuse` (legno, carta, cemento), `sphere`, `glow`/`emit` (neon,
+     ologrammi), `glass_vessel` (beute, boccali), `silhouette_layer` (skyline e rovine con
+     luce di contorno), `over`.
+   Ogni tema ha il suo `render_<tema>.py` (dexter, prison, rick, disincanto, twd, shield): si
+   lancia dalla radice del repo e scrive in `.asset-src/<tema>/`. Per un tema nuovo parti da
+   quello più simile.
 2. **Texture CC0** da Poly Haven o ambientCG (metallo, cemento, carta, tessuto).
 3. **Foto gratuite** da Unsplash o Pexels per oggetti complessi (attrezzi, scatole, oggetti di scena
    generici), meglio se su sfondo semplice: si scontornano con `--alpha rembg`.

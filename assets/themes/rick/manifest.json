@@ -1,0 +1,58 @@
+{
+  "theme": "rick",
+  "assets": [
+    {
+      "name": "flask",
+      "role": "beuta con liquido luminoso nella barra (oggetto)",
+      "alpha": "keep",
+      "source": "procedurale:render_rick.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "flask@190.webp",
+        "flask@380.webp"
+      ],
+      "kb": 20.2
+    },
+    {
+      "name": "slime",
+      "role": "melma verde che cola dal bordo alto della barra, ripetuta in orizzontale",
+      "alpha": "keep",
+      "source": "procedurale:render_rick.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "slime@640.webp",
+        "slime@1280.webp"
+      ],
+      "kb": 22.4
+    },
+    {
+      "name": "space",
+      "role": "spazio profondo con nebulose e pianeti (scena di fondo)",
+      "alpha": "none",
+      "source": "procedurale:render_rick.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "space@960.webp",
+        "space@1920.webp"
+      ],
+      "kb": 62.9
+    },
+    {
+      "name": "vortex",
+      "role": "vortice di energia verde nella scena (luce propria)",
+      "alpha": "keep",
+      "source": "procedurale:render_rick.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "vortex@320.webp",
+        "vortex@640.webp"
+      ],
+      "kb": 88.8
+    }
+  ],
+  "total_kb": 194.3
+}

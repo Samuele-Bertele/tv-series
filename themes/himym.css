@@ -233,7 +233,8 @@
   }
 
   /* ---------- schermi stretti ---------- */
-  @media (max-width: 900px) {
+  /* fino a 1024px la barra mette i testi al centro: gli oggetti si fanno piccoli nell'angolo */
+  @media (max-width: 1024px) {
     .td-horn { right: 10px; top: 10px; width: 118px; height: 105px; opacity: 0.9; }
   }
   @media (max-width: 640px) {

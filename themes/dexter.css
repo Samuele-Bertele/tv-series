@@ -257,7 +257,8 @@
   @media (min-width: 1600px) { .ts-strings { opacity: 0.6; } }
 
   /* ---------- schermi stretti ---------- */
-  @media (max-width: 900px) {
+  /* fino a 1024px la barra mette i testi al centro: gli oggetti si fanno piccoli nell'angolo */
+  @media (max-width: 1024px) {
     .td-knife { display: none; }
     .td-slide { right: 18px; top: 18px; width: 150px; height: 51px; opacity: 0.85; }
     .td-drips {

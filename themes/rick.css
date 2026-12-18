@@ -1,0 +1,197 @@
+/* =====================================================================
+   TVTRACKER — tema RICK AND MORTY: il garage del multiverso
+   ---------------------------------------------------------------------
+   Lo spazio profondo dietro tutto, il verde degli esperimenti come accento
+   (testo scuro sui pulsanti), un rosa alieno al posto dell'oro. Gli oggetti:
+   la melma che cola dal bordo della barra, la beuta col liquido che fa luce,
+   un vortice di energia che gira lentissimo in un angolo, pianeti e stelle.
+   Niente personaggi e niente oggetti disegnati dalla serie: il vortice è
+   generico, fatto da zero.
+
+   Immagini raster renderizzate da render_rick.py; provenienza e pesi in
+   assets/themes/rick/manifest.json.
+   ===================================================================== */
+
+[data-theme="rick"] {
+  color-scheme: dark;
+  --bg: #0a0d18;
+  --bg-soft: #0e1220;
+  --bg-card: #121729;
+
+  --accent: #97ce4c;
+  --accent-hover: #a8dc5c;
+  --accent-light: #b8e870;
+  --accent-dark: #5f8f24;
+  --accent-rgb: 151, 206, 76;
+  --accent-glow: rgba(151, 206, 76, 0.3);
+  --accent-text: #a8e05f;
+  --on-accent: #0a0d18;
+
+  /* rosa alieno al posto dell'oro */
+  --gold: #f29fc5;
+  --gold-dark: #c76f9a;
+  --gold-light: #f8c6dc;
+  --gold-rgb: 242, 159, 197;
+  --gold-glow: rgba(242, 159, 197, 0.3);
+  --gold-text: #f29fc5;
+  --gold-text-soft: #e892bb;
+
+  --text: #e8f0e6;
+  --text-muted: #9ea7b9;
+
+  --info: #b6c4dc;
+  --info-deep: #7b8aa6;
+  --info-rgb: 182, 196, 220;
+  --rec: #c9c0d8;
+  --rec-strong: #ece6f5;
+  --rec-rgb: 201, 192, 216;
+
+  --panel: linear-gradient(135deg, #0e1220 0%, #141a2e 100%);
+  --panel-modal: linear-gradient(135deg, #141a2e 0%, #0a0d18 100%);
+  --panel-nav: linear-gradient(180deg, #10152a 0%, #0a0d18 100%);
+  --panel-border: #1f2740;
+  --panel-border-strong: #27304d;
+  --pop: #161c31;
+  --pop-alt: #121729;
+  --pop-border: #2c3554;
+  --pop-border-soft: #252d48;
+  --panel-solid: #0f1322;
+  --panel-solid-rgb: 15, 19, 34;
+
+  --row-hover: rgba(151, 206, 76, 0.07);
+  --legend-panel: linear-gradient(160deg, #2a1424 0%, #1c0e19 60%, #2a1424 100%);
+  --legend-title-color: #ffffff;
+  --skeleton-a: #121729;
+  --skeleton-b: #1c2440;
+  --scrollbar: #34521a;
+  --card-glow: 151, 206, 76;
+
+  --hero-opacity: 0.8;
+  --hero-filter: blur(18px) saturate(1.2) brightness(0.45);
+  --modal-art-0: rgba(20, 26, 46, 0);
+  --modal-art-1: rgba(20, 26, 46, 0.76);
+  --modal-art-2: #141a2e;
+}
+
+@keyframes rm-ooze { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes rm-spin { to { transform: rotate(-360deg); } }
+@keyframes rm-pop {
+  0%   { opacity: 0; transform: translateY(16px) scale(0.92); }
+  60%  { opacity: 1; transform: translateY(-4px) scale(1.02); }
+  100% { opacity: 1; transform: none; }
+}
+
+@scope ([data-theme="rick"]) to (:scope [data-theme]) {
+
+  ::selection { background: rgba(151, 206, 76, 0.85); color: #0a0d18; }
+
+  /* ---------- scena: spazio, pianeti, il vortice ---------- */
+  .ts-space {
+    background-image: url(../assets/themes/rick/space@960.webp);
+    background-size: cover; background-position: center;
+  }
+  @media (min-width: 961px) {
+    .ts-space { background-image: url(../assets/themes/rick/space@1920.webp); }
+  }
+  .ts-vortex {
+    inset: auto; left: -170px; bottom: -170px; width: 560px; height: 560px;
+    background: url(../assets/themes/rick/vortex@320.webp) center / contain no-repeat;
+    background-image: image-set(url(../assets/themes/rick/vortex@320.webp) 1x, url(../assets/themes/rick/vortex@640.webp) 2x);
+    opacity: 0.55;
+    animation: rm-spin 120s linear infinite;
+  }
+
+  .resume-section, .upcoming-section, .legends-section, .recs-section, .search-bar-wrap {
+    background-color: rgba(var(--panel-solid-rgb), 0.92);
+  }
+  .site-footer { background-color: rgba(var(--panel-solid-rgb), 0.9); border-radius: var(--radius); }
+
+  /* ---------- barra in alto: melma e beuta ---------- */
+  .top-bar::before { background: linear-gradient(90deg, transparent, var(--accent-dark) 15%, var(--accent-light) 50%, var(--accent-dark) 85%, transparent); }
+  .td-slime {
+    top: 0; left: 0; right: 0; height: 130px;
+    background: url(../assets/themes/rick/slime@640.webp) 0 0 / 640px 130px repeat-x;
+    background-image: image-set(url(../assets/themes/rick/slime@640.webp) 1x, url(../assets/themes/rick/slime@1280.webp) 2x);
+    -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,0.5) 0, rgba(0,0,0,0.5) 360px, #000 560px);
+            mask-image: linear-gradient(90deg, rgba(0,0,0,0.5) 0, rgba(0,0,0,0.5) 360px, #000 560px);
+    filter: drop-shadow(0 0 10px rgba(151, 206, 76, 0.35));
+    animation: rm-ooze 3s cubic-bezier(0.55, 0.05, 0.75, 0.45) both;
+  }
+  .td-flask {
+    right: 110px; top: 44px; width: 190px; height: 230px;
+    background: url(../assets/themes/rick/flask@190.webp) center / contain no-repeat;
+    background-image: image-set(url(../assets/themes/rick/flask@190.webp) 1x, url(../assets/themes/rick/flask@380.webp) 2x);
+    filter: drop-shadow(0 0 26px rgba(151, 206, 76, 0.35));
+    animation: rm-pop 1s 1.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .logo { text-shadow: 0 0 22px rgba(151, 206, 76, 0.55); }
+  .theme-motto { color: #b7c4b2; }
+  .theme-motto::before {
+    content: "\f0c3"; font-family: 'Font Awesome 6 Free'; font-weight: 900; font-style: normal;
+    margin-right: 8px; color: var(--accent-text);
+  }
+
+  .loading-bar {
+    background: linear-gradient(90deg, var(--accent-dark), var(--accent-light), var(--accent-dark));
+    background-size: 200% 100%; box-shadow: 0 0 12px rgba(151, 206, 76, 0.6);
+  }
+
+  /* ---------- categorie: la provetta ---------- */
+  .category-toggle::before {
+    width: 9px; height: 24px; border-radius: 0 0 6px 6px;
+    background: linear-gradient(transparent 40%, var(--accent) 40%);
+    box-shadow: inset 0 0 0 1.5px rgba(230, 240, 255, 0.55), 0 0 10px rgba(151, 206, 76, 0.4);
+  }
+  .category-count { background: var(--accent); color: var(--on-accent); border: 0; font-weight: 800; }
+  .category-toggle:hover .category-count { background: var(--accent-light); color: var(--on-accent); }
+  .category-header::after { background: linear-gradient(90deg, var(--accent), rgba(151, 206, 76, 0.2) 60%, transparent); width: 160px; box-shadow: 0 0 8px rgba(151, 206, 76, 0.5); }
+
+  /* ---------- card: un'altra dimensione ---------- */
+  .show-number { background: rgba(10, 13, 24, 0.82); color: var(--accent-text); border: 1px solid rgba(151, 206, 76, 0.55); }
+  .show-number::before { content: 'C-'; opacity: 0.75; }
+  .show-card:hover { box-shadow: 0 0 0 2px rgba(151, 206, 76, 0.85), 0 0 34px rgba(151, 206, 76, 0.4); }
+  .ep-progress-mini-bar { background: rgba(151, 206, 76, 0.14); }
+  .ep-progress-mini-fill {
+    background: linear-gradient(90deg, var(--accent-dark), var(--accent-light));
+    box-shadow: 0 0 8px rgba(151, 206, 76, 0.6);
+  }
+
+  .crown-icon::before, .legend-crown::before, .legend-crown-mini::before { content: "\f5d2"; }
+  .legend-seasons-badge { background: linear-gradient(135deg, var(--gold-dark), var(--gold)); color: #2a0f1d; }
+  .legend-poster { background: #2a1424; }
+
+  .empty-msg-rich svg { display: none; }
+  .empty-msg-rich::before {
+    content: ''; width: 90px; height: 108px; margin-bottom: 8px;
+    background: url(../assets/themes/rick/flask@190.webp) center / contain no-repeat;
+  }
+
+  .rating-fab .fa-star::before { content: "\f0c3"; }
+
+  /* ---------- schede ---------- */
+  .modal-overlay { background: rgba(4, 6, 14, 0.9); }
+  .modal-header { position: relative; }
+  .modal-header::after {
+    content: ''; position: absolute; left: 28px; right: 28px; bottom: -1px; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent) 20%, var(--accent-light) 50%, var(--accent) 80%, transparent);
+    box-shadow: 0 0 10px rgba(151, 206, 76, 0.7);
+  }
+
+  /* fino a 1024px la barra mette i testi al centro: gli oggetti si fanno piccoli nell'angolo */
+  @media (max-width: 1024px) {
+    .td-flask { right: 14px; top: 30px; width: 100px; height: 122px; }
+    .td-slime {
+      height: 96px;
+      -webkit-mask-image: linear-gradient(#000 30px, rgba(0,0,0,0.35) 70px, transparent 96px);
+              mask-image: linear-gradient(#000 30px, rgba(0,0,0,0.35) 70px, transparent 96px);
+    }
+    .ts-vortex { width: 340px; height: 340px; left: -120px; bottom: -120px; }
+  }
+  @media (max-width: 640px) {
+    .td-flask { display: none; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .td-slime, .td-flask, .ts-vortex { animation: none; }
+  }
+}

@@ -8859,11 +8859,68 @@ const THEMES = [
       emptyLibrary: 'Ragazzi, qui non c\'è ancora nessuna storia',
     },
   },
-  { id: 'prison', name: 'Prison Break', ready: false, tmdb: [2288] },
-  { id: 'rick', name: 'Rick and Morty', ready: false, tmdb: [60625] },
-  { id: 'disincanto', name: 'Disincanto', ready: false, tmdb: [73021] },
-  { id: 'twd', name: 'The Walking Dead', ready: false, tmdb: [1402, 62286, 94305, 136248, 194583, 206586, 211684] },
-  { id: 'shield', name: 'Agents of S.H.I.E.L.D.', ready: false, tmdb: [1403] },
+  // [v27] Gli altri cinque temi del piano (claude/temi-serie.md), con le
+  // immagini renderizzate da .claude/skills/tvtracker-theme-assets/scripts.
+  {
+    id: 'prison', name: 'Prison Break', ready: true,
+    tmdb: [2288],
+    tagline: 'Fox River: muro di cemento, filo spinato, la gru di origami e la pianta del piano di fuga.',
+    motto: 'Ogni serie ha un piano di fuga.',
+    scene: ['concrete', 'plan', 'fence'],
+    decor: { '.top-bar': ['barbed', 'beam', 'crane'] },
+    copy: {
+      emptyTitle: 'Cella vuota',
+      emptyLibrary: 'Nessuna serie in questo braccio',
+    },
+  },
+  {
+    id: 'rick', name: 'Rick and Morty', ready: true,
+    tmdb: [60625],
+    tagline: 'Il garage del multiverso: melma verde, la beuta che fa luce, pianeti e un vortice di energia.',
+    motto: 'Il multiverso è grande, la watchlist di più.',
+    scene: ['space', 'vortex'],
+    decor: { '.top-bar': ['slime', 'flask'] },
+    copy: {
+      emptyTitle: 'Questa dimensione è vuota',
+      emptyLibrary: 'Nessuna serie in questa dimensione',
+    },
+  },
+  {
+    id: 'disincanto', name: 'Disincanto', ready: true,
+    tmdb: [73021],
+    tagline: 'Il regno di Dreamland: stendardi, il boccale di peltro, il castello sotto la luna, titoli gotici.',
+    motto: "C'era una volta una watchlist…",
+    scene: ['sky', 'castle'],
+    decor: { '.top-bar': ['bunting', 'tankard'] },
+    copy: {
+      emptyTitle: 'Nessuna leggenda su questo scaffale',
+      emptyLibrary: 'Il regno è ancora deserto',
+    },
+  },
+  {
+    id: 'twd', name: 'The Walking Dead', ready: true,
+    tmdb: [1402, 62286, 94305, 136248, 194583, 206586, 211684],
+    tagline: 'Dopo la caduta: città in rovina, assi inchiodate, la katana e i segni dei sopravvissuti.',
+    motto: "Sopravvivi a un'altra stagione.",
+    scene: ['ruins', 'marks'],
+    decor: { '.top-bar': ['boardA', 'boardB', 'katana'] },
+    copy: {
+      emptyTitle: 'Nessun sopravvissuto qui',
+      emptyLibrary: 'Non è rimasto nessuno',
+    },
+  },
+  {
+    id: 'shield', name: 'Agents of S.H.I.E.L.D.', ready: true,
+    tmdb: [1403],
+    tagline: 'Il centro operativo: globo olografico, griglia e scanner, mirini e il fascicolo riservato.',
+    motto: 'Accesso autorizzato. Bentornato, agente.',
+    scene: ['hex', 'scan'],
+    decor: { '.top-bar': ['globe', 'hud', 'rail'], '.site-footer': ['folder'] },
+    copy: {
+      emptyTitle: 'Fascicolo vuoto',
+      emptyLibrary: 'Nessun fascicolo aperto',
+    },
+  },
 ];
 const themeById = (id) => THEMES.find(t => t.id === id && t.ready) || THEMES[0];
 // Il tema "automatico" di una serie, se ce n'e' uno pronto.
@@ -9051,7 +9108,7 @@ const openThemePanel = () => {
   const current = themeById(themePrefs.theme).id;
   const tile = (t) => `<label class="theme-tile${t.id === current ? ' is-current' : ''}">
       <input type="radio" class="sr-only" name="tvtheme" value="${t.id}"${t.id === current ? ' checked' : ''}>
-      <img class="theme-tile-art" src="assets/themes/${t.id}/preview.svg${ASSET_V ? `?v=${ASSET_V}` : ''}" alt="" width="320" height="180" loading="lazy">
+      <img class="theme-tile-art" src="assets/themes/${t.id}/preview.webp${ASSET_V ? `?v=${ASSET_V}` : ''}" alt="" width="320" height="180" loading="lazy">
       <span class="theme-tile-text"><span class="theme-tile-name">${escapeHtml(t.name)}</span><span class="theme-tile-tag">${escapeHtml(t.tagline || '')}</span></span>
       <i class="fas fa-check theme-tile-check" aria-hidden="true"></i>
     </label>`;

@@ -1,0 +1,234 @@
+/* =====================================================================
+   TVTRACKER — tema DISINCANTO: il regno di Dreamland
+   ---------------------------------------------------------------------
+   Notte viola sul regno, il cremisi degli stendardi come accento, il verde
+   elfico al posto dell'oro. Gli oggetti: il festone di stendardi sulla
+   barra, il boccale di peltro con la schiuma, il castello sulla collina con
+   la luna in fondo alla pagina, i nastri di pergamena con i nomi delle
+   categorie, i sigilli di ceralacca. I titoli in Grenze Gotisch (OFL,
+   servito dal sito: fonts/grenze-gotisch-latin-700.woff2), solo nei titoli.
+
+   Immagini raster renderizzate da render_disincanto.py; provenienza e pesi
+   in assets/themes/disincanto/manifest.json.
+   ===================================================================== */
+
+/* Il carattere si scarica solo se una scritta lo usa, cioè solo con il tema
+   attivo (o la scheda di Disincanto col suo tema). */
+@font-face {
+  font-family: 'Grenze Gotisch'; font-style: normal; font-weight: 700; font-display: swap;
+  src: url(../fonts/grenze-gotisch-latin-700.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2212;
+}
+
+[data-theme="disincanto"] {
+  color-scheme: dark;
+  --bg: #150f1f;
+  --bg-soft: #1a1327;
+  --bg-card: #1f1731;
+
+  /* il cremisi degli stendardi del regno */
+  --accent: #c93a68;
+  --accent-hover: #d94a78;
+  --accent-light: #e86a92;
+  --accent-dark: #8a2246;
+  --accent-rgb: 201, 58, 104;
+  --accent-glow: rgba(201, 58, 104, 0.32);
+  --accent-text: #ff7a9c;
+  --on-accent: #ffffff;
+
+  /* il verde degli elfi al posto dell'oro */
+  --gold: #7cc79a;
+  --gold-dark: #4f9a6e;
+  --gold-light: #aee0c1;
+  --gold-rgb: 124, 199, 154;
+  --gold-glow: rgba(124, 199, 154, 0.3);
+  --gold-text: #7cc79a;
+  --gold-text-soft: #74be92;
+
+  --text: #eee6f5;
+  --text-muted: #aca0bd;
+
+  --info: #c8bedb;
+  --info-deep: #8d80a3;
+  --info-rgb: 200, 190, 219;
+  --rec: #d4c3cf;
+  --rec-strong: #f1e5ee;
+  --rec-rgb: 212, 195, 207;
+
+  --panel: linear-gradient(135deg, #1a1327 0%, #221936 100%);
+  --panel-modal: linear-gradient(135deg, #221936 0%, #130d1c 100%);
+  --panel-nav: linear-gradient(180deg, #1c1429 0%, #130d1c 100%);
+  --panel-border: #30243f;
+  --panel-border-strong: #3a2c4c;
+  --pop: #251b38;
+  --pop-alt: #1f1731;
+  --pop-border: #3f3052;
+  --pop-border-soft: #362a48;
+  --panel-solid: #1b1428;
+  --panel-solid-rgb: 27, 20, 40;
+
+  --row-hover: rgba(201, 58, 104, 0.08);
+  --legend-panel: linear-gradient(160deg, #13241c 0%, #0e1a14 60%, #13241c 100%);
+  --legend-title-color: #ffffff;
+  --skeleton-a: #1f1731;
+  --skeleton-b: #2b2140;
+  --scrollbar: #5a1f38;
+  --card-glow: 201, 58, 104;
+
+  --hero-opacity: 0.78;
+  --hero-filter: blur(18px) sepia(0.25) saturate(0.85) brightness(0.5) hue-rotate(-12deg);
+  --modal-art-0: rgba(34, 25, 54, 0);
+  --modal-art-1: rgba(34, 25, 54, 0.76);
+  --modal-art-2: #221936;
+}
+
+@keyframes ds-unfurl { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes ds-clink {
+  0%   { opacity: 0; transform: translateY(-10px) rotate(8deg); }
+  60%  { opacity: 1; transform: translateY(2px) rotate(-3deg); }
+  100% { opacity: 1; transform: rotate(-2deg); }
+}
+
+@scope ([data-theme="disincanto"]) to (:scope [data-theme]) {
+
+  ::selection { background: rgba(201, 58, 104, 0.75); color: #ffffff; }
+
+  /* ---------- scena: il cielo e il castello sulla collina ---------- */
+  .ts-sky {
+    background:
+      radial-gradient(900px 420px at 78% 8%, rgba(120, 100, 170, 0.18), transparent 70%),
+      radial-gradient(1.2px 1.2px at 12% 18%, rgba(255, 255, 255, 0.7), transparent),
+      radial-gradient(1px 1px at 32% 9%, rgba(255, 255, 255, 0.6), transparent),
+      radial-gradient(1.4px 1.4px at 46% 26%, rgba(255, 255, 255, 0.55), transparent),
+      radial-gradient(1px 1px at 63% 14%, rgba(255, 255, 255, 0.6), transparent),
+      radial-gradient(1.2px 1.2px at 88% 31%, rgba(255, 255, 255, 0.5), transparent),
+      radial-gradient(1px 1px at 22% 38%, rgba(255, 255, 255, 0.45), transparent);
+  }
+  .ts-castle {
+    top: auto; height: 40vh;
+    background: url(../assets/themes/disincanto/castle@960.webp) center bottom / cover no-repeat;
+    opacity: 0.92;
+  }
+  @media (min-width: 961px) {
+    .ts-castle { background-image: url(../assets/themes/disincanto/castle@1920.webp); }
+  }
+
+  .resume-section, .upcoming-section, .legends-section, .recs-section, .search-bar-wrap {
+    background-color: rgba(var(--panel-solid-rgb), 0.92);
+  }
+  .site-footer { background-color: rgba(var(--panel-solid-rgb), 0.9); border-radius: var(--radius); }
+
+  /* ---------- barra in alto: festa al castello ---------- */
+  .top-bar::before { background: linear-gradient(90deg, transparent, #b8902a 20%, #e6c66a 50%, #b8902a 80%, transparent); }
+  .td-bunting {
+    top: 0; left: 0; right: 0; height: 85px;
+    background: url(../assets/themes/disincanto/bunting@640.webp) 0 0 / 640px 85px repeat-x;
+    background-image: image-set(url(../assets/themes/disincanto/bunting@640.webp) 1x, url(../assets/themes/disincanto/bunting@1280.webp) 2x);
+    -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,0.55) 0, rgba(0,0,0,0.55) 360px, #000 560px);
+            mask-image: linear-gradient(90deg, rgba(0,0,0,0.55) 0, rgba(0,0,0,0.55) 360px, #000 560px);
+    filter: drop-shadow(0 6px 6px rgba(0, 0, 0, 0.5));
+    animation: ds-unfurl 2.2s 0.3s cubic-bezier(0.3, 0.6, 0.3, 1) both;
+  }
+  .td-tankard {
+    right: 120px; top: 92px; width: 160px; height: 176px;
+    background: url(../assets/themes/disincanto/tankard@165.webp) center / contain no-repeat;
+    background-image: image-set(url(../assets/themes/disincanto/tankard@165.webp) 1x, url(../assets/themes/disincanto/tankard@330.webp) 2x);
+    transform: rotate(-2deg);
+    filter: drop-shadow(10px 16px 14px rgba(0, 0, 0, 0.6));
+    animation: ds-clink 1s 1.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  /* Il gotico solo nei titoli, e mai in maiuscolo: le maiuscole gotiche in
+     fila non si leggono. --font-display resta Unbounded (numeri, statistiche). */
+  .logo, .resume-title, .upcoming-title, .recs-title, .legends-title, .modal-header h2, .side-nav-header {
+    font-family: 'Grenze Gotisch', Georgia, serif; text-transform: none; letter-spacing: 0.3px;
+  }
+  /* questi titoli sono scritti in maiuscolo nel codice: si riportano in
+     minuscolo con l'iniziale grande */
+  .logo, .resume-title, .upcoming-title, .recs-title, .legends-title { text-transform: lowercase; }
+  .logo::first-letter, .resume-title::first-letter, .upcoming-title::first-letter,
+  .recs-title::first-letter, .legends-title::first-letter { text-transform: uppercase; }
+  .logo { letter-spacing: 1px; text-shadow: 0 2px 22px rgba(255, 170, 90, 0.35); }
+  .resume-title, .upcoming-title, .recs-title { font-size: 1.3em; }
+  .theme-motto { color: #c7b9d6; }
+  .theme-motto::before {
+    content: "\f6d5"; font-family: 'Font Awesome 6 Free'; font-weight: 900; font-style: normal;
+    margin-right: 8px; color: var(--gold-text);
+  }
+
+  .loading-bar { background: linear-gradient(90deg, var(--accent-dark), #e6c66a, var(--accent-dark)); background-size: 200% 100%; }
+
+  /* ---------- categorie: nastri di pergamena, sigilli di ceralacca ---------- */
+  .category-toggle::before { display: none; }
+  .category-label {
+    font-family: 'Grenze Gotisch', Georgia, serif; text-transform: none; letter-spacing: 0.5px; font-weight: 700;
+    font-size: 1.15em; color: #2a1810;
+    padding: 5px 26px 4px;
+    background: url(../assets/themes/disincanto/parchment@320.webp) center / 100% 100% no-repeat;
+    background-image: image-set(url(../assets/themes/disincanto/parchment@320.webp) 1x, url(../assets/themes/disincanto/parchment@640.webp) 2x);
+    clip-path: polygon(0 0, 100% 0, 95% 50%, 100% 100%, 0 100%, 5% 50%);
+  }
+  .category-count, .show-number {
+    background: radial-gradient(circle at 35% 30%, #e05a7e, #8a2246 62%, #5a1530);
+    color: #ffffff; border: 0; border-radius: 50%;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5), inset 0 0 0 2px rgba(0, 0, 0, 0.15);
+    backdrop-filter: none;
+  }
+  .category-count { min-width: 28px; text-align: center; }
+  .category-toggle:hover .category-count { background: radial-gradient(circle at 35% 30%, #ea6a8c, #9c2a52 62%, #5a1530); color: #ffffff; }
+  .category-header::after { background: linear-gradient(90deg, #b8902a, rgba(184, 144, 42, 0.2) 60%, transparent); width: 160px; }
+
+  /* ---------- card: angoli miniati al passaggio ---------- */
+  .show-card::after {
+    content: ''; position: absolute; inset: 5px; pointer-events: none; z-index: 2; opacity: 0;
+    background:
+      linear-gradient(#e6c66a, #e6c66a) 0 0 / 22px 2px, linear-gradient(#e6c66a, #e6c66a) 0 0 / 2px 22px,
+      linear-gradient(#e6c66a, #e6c66a) 100% 0 / 22px 2px, linear-gradient(#e6c66a, #e6c66a) 100% 0 / 2px 22px,
+      linear-gradient(#e6c66a, #e6c66a) 0 100% / 22px 2px, linear-gradient(#e6c66a, #e6c66a) 0 100% / 2px 22px,
+      linear-gradient(#e6c66a, #e6c66a) 100% 100% / 22px 2px, linear-gradient(#e6c66a, #e6c66a) 100% 100% / 2px 22px;
+    background-repeat: no-repeat;
+    transition: opacity 0.25s ease;
+  }
+  .show-card:hover::after { opacity: 0.9; }
+  .ep-progress-mini-bar { background: rgba(201, 58, 104, 0.16); }
+  .ep-progress-mini-fill { background: linear-gradient(90deg, var(--accent-dark), var(--accent-light)); }
+
+  .legend-seasons-badge { background: linear-gradient(135deg, var(--gold-dark), var(--gold)); color: #0b1f14; }
+  .legend-poster { background: #13241c; }
+
+  .empty-msg-rich svg { display: none; }
+  .empty-msg-rich::before {
+    content: ''; width: 92px; height: 100px; margin-bottom: 8px;
+    background: url(../assets/themes/disincanto/tankard@165.webp) center / contain no-repeat;
+  }
+
+  .rating-fab .fa-star::before { content: "\f6d5"; }
+
+  /* ---------- schede ---------- */
+  .modal-overlay { background: rgba(10, 6, 16, 0.9); }
+  .modal-header { position: relative; }
+  .modal-header::after {
+    content: ''; position: absolute; left: 0; right: 0; bottom: -2px; height: 3px;
+    background: linear-gradient(90deg, transparent, #b8902a 15%, #e6c66a 50%, #b8902a 85%, transparent);
+  }
+  .modal-content:not(.edit-modal):not(.theme-modal):has(> .modal-body)::after {
+    content: ''; display: block; height: 110px; margin-top: 6px;
+    background: url(../assets/themes/disincanto/castle@960.webp) center bottom / cover no-repeat;
+    opacity: 0.85;
+  }
+
+  /* fino a 1024px la barra mette i testi al centro: gli oggetti si fanno piccoli nell'angolo */
+  @media (max-width: 1024px) {
+    .td-tankard { right: 14px; top: 34px; width: 92px; height: 100px; }
+    /* più corto: al centro c'è il pulsante dell'account */
+    .td-bunting { height: 52px; background-size: 392px 52px; -webkit-mask-image: none; mask-image: none; }
+  }
+  @media (max-width: 640px) {
+    .td-tankard { display: none; }
+    .ts-castle { height: 32vh; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .td-bunting, .td-tankard { animation: none; }
+    .show-card::after { transition: none; }
+  }
+}

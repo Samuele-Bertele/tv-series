@@ -1,0 +1,220 @@
+/* =====================================================================
+   TVTRACKER — tema PRISON BREAK: Fox River
+   ---------------------------------------------------------------------
+   Il muro di cemento del carcere sotto il neon, l'arancione della tuta come
+   accento, l'inchiostro blu del tatuaggio-mappa come secondo colore (al
+   posto dell'oro). Gli oggetti: filo spinato sul bordo della barra, il faro
+   che passa una volta, la gru di origami, la pianta del carcere disegnata
+   come un progetto, la rete di recinzione in fondo alla pagina.
+
+   Immagini raster renderizzate da render_prison.py (cemento, filo spinato,
+   rete, gru); la pianta è un disegno a linee (plan.svg). Provenienza e pesi
+   in assets/themes/prison/manifest.json.
+   Regole della casa: token in [data-theme], ornamenti nel @scope con il
+   limite, contrasto AA controllato da tests/run.js.
+   ===================================================================== */
+
+[data-theme="prison"] {
+  color-scheme: dark;
+  --bg: #111315;
+  --bg-soft: #15181a;
+  --bg-card: #191c1f;
+
+  /* la tuta arancione: chiara, quindi testo scuro sui pulsanti */
+  --accent: #e8641c;
+  --accent-hover: #f2732a;
+  --accent-light: #ff8a4c;
+  --accent-dark: #a84310;
+  --accent-rgb: 232, 100, 28;
+  --accent-glow: rgba(232, 100, 28, 0.3);
+  --accent-text: #ff8a4c;
+  --on-accent: #140d08;
+
+  /* l'inchiostro del tatuaggio al posto dell'oro */
+  --gold: #86ade3;
+  --gold-dark: #4f78b8;
+  --gold-light: #b8cff0;
+  --gold-rgb: 134, 173, 227;
+  --gold-glow: rgba(134, 173, 227, 0.3);
+  --gold-text: #86ade3;
+  --gold-text-soft: #7fa3d8;
+
+  --text: #e4e6e7;
+  --text-muted: #9aa0a4;
+
+  --info: #b8c2c8;
+  --info-deep: #7d8a91;
+  --info-rgb: 184, 194, 200;
+  --rec: #c4c2bf;
+  --rec-strong: #ebe9e6;
+  --rec-rgb: 196, 194, 191;
+
+  --panel: linear-gradient(135deg, #15181a 0%, #1a1e21 100%);
+  --panel-modal: linear-gradient(135deg, #1a1e21 0%, #0f1113 100%);
+  --panel-nav: linear-gradient(180deg, #171a1d 0%, #0f1113 100%);
+  --panel-border: #262b2f;
+  --panel-border-strong: #2e3439;
+  --pop: #1c2023;
+  --pop-alt: #191c1f;
+  --pop-border: #343a3f;
+  --pop-border-soft: #2d3337;
+  --panel-solid: #16191b;
+  --panel-solid-rgb: 22, 25, 27;
+
+  --row-hover: rgba(232, 100, 28, 0.07);
+  --legend-panel: linear-gradient(160deg, #141c28 0%, #0f151e 60%, #141c28 100%);
+  --legend-title-color: #ffffff;
+  --skeleton-a: #191c1f;
+  --skeleton-b: #23272b;
+  --scrollbar: #5a3218;
+  --card-glow: 232, 100, 28;
+
+  --hero-opacity: 0.75;
+  --hero-filter: blur(18px) saturate(0.5) brightness(0.5) contrast(1.15);
+  --modal-art-0: rgba(26, 30, 33, 0);
+  --modal-art-1: rgba(26, 30, 33, 0.76);
+  --modal-art-2: #1a1e21;
+}
+
+@keyframes pb-sweep {
+  0%   { transform: translateX(-60%) rotate(18deg); opacity: 0; }
+  15%  { opacity: 1; }
+  85%  { opacity: 1; }
+  100% { transform: translateX(420%) rotate(18deg); opacity: 0; }
+}
+@keyframes pb-land { from { opacity: 0; transform: translateY(-14px) rotate(-7deg); } to { opacity: 1; transform: rotate(-3deg); } }
+
+@scope ([data-theme="prison"]) to (:scope [data-theme]) {
+
+  ::selection { background: rgba(232, 100, 28, 0.85); color: #140d08; }
+
+  /* ---------- scena: il muro, la pianta del piano, la recinzione ---------- */
+  .ts-concrete {
+    background-image: url(../assets/themes/prison/concrete@960.webp);
+    background-size: cover; background-position: center top;
+    opacity: 0.6;
+  }
+  @media (min-width: 961px) {
+    .ts-concrete { background-image: url(../assets/themes/prison/concrete@1920.webp); }
+  }
+  /* la pianta come un progetto tracciato a mano, in blu inchiostro */
+  .ts-plan {
+    background: url(../assets/themes/prison/plan.svg) right -80px top 140px / 860px auto no-repeat;
+    opacity: 0.16;
+  }
+  .ts-fence {
+    top: auto; height: 230px;
+    background: url(../assets/themes/prison/fence@640.webp) 0 100% / 640px auto repeat-x;
+    background-image: image-set(url(../assets/themes/prison/fence@640.webp) 1x, url(../assets/themes/prison/fence@1280.webp) 2x);
+    -webkit-mask-image: linear-gradient(transparent, #000 45%);
+            mask-image: linear-gradient(transparent, #000 45%);
+    opacity: 0.6;
+  }
+
+  .resume-section, .upcoming-section, .legends-section, .recs-section, .search-bar-wrap {
+    background-color: rgba(var(--panel-solid-rgb), 0.92);
+  }
+  .site-footer { background-color: rgba(var(--panel-solid-rgb), 0.9); border-radius: var(--radius); }
+
+  /* ---------- barra in alto ---------- */
+  .top-bar::before { background: linear-gradient(90deg, transparent, var(--accent-dark) 20%, var(--accent) 50%, var(--accent-dark) 80%, transparent); }
+  /* il filo spinato teso sul bordo alto */
+  .td-barbed {
+    top: 2px; left: 0; right: 0; height: 48px;
+    background: url(../assets/themes/prison/barbed@640.webp) 0 0 / 640px 48px repeat-x;
+    background-image: image-set(url(../assets/themes/prison/barbed@640.webp) 1x, url(../assets/themes/prison/barbed@1280.webp) 2x);
+    filter: drop-shadow(0 5px 4px rgba(0, 0, 0, 0.65));
+  }
+  /* il faro del cortile: passa una volta sola, quando arriva il tema */
+  .td-beam {
+    top: -60%; left: 0; width: 26%; height: 220%;
+    background: linear-gradient(90deg, transparent, rgba(255, 244, 214, 0.11) 45%, rgba(255, 244, 214, 0.16) 50%, rgba(255, 244, 214, 0.11) 55%, transparent);
+    animation: pb-sweep 6.5s 0.6s cubic-bezier(0.45, 0, 0.55, 1) both;
+  }
+  .td-crane {
+    right: 96px; top: 58px; width: 280px; height: 200px;
+    background: url(../assets/themes/prison/crane@280.webp) center / contain no-repeat;
+    background-image: image-set(url(../assets/themes/prison/crane@280.webp) 1x, url(../assets/themes/prison/crane@560.webp) 2x);
+    transform: rotate(-3deg);
+    filter: drop-shadow(10px 18px 14px rgba(0, 0, 0, 0.6));
+    animation: pb-land 1s 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .logo { text-shadow: 0 2px 20px rgba(232, 100, 28, 0.4); }
+  .theme-motto { color: #b4bcc1; }
+  .theme-motto::before {
+    content: "\f084"; font-family: 'Font Awesome 6 Free'; font-weight: 900; font-style: normal;
+    margin-right: 8px; color: var(--accent-text);
+  }
+
+  .loading-bar { background: repeating-linear-gradient(45deg, var(--accent) 0 12px, #141414 12px 24px); background-size: 200% 100%; }
+
+  /* ---------- categorie: scritte a stampino, cartellino della matricola ---------- */
+  .category-toggle::before { width: 6px; height: 24px; border-radius: 0; background: repeating-linear-gradient(var(--accent) 0 4px, transparent 4px 7px); }
+  .category-label { letter-spacing: 3px; color: #ece7dd; text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6); }
+  .category-count {
+    background: var(--accent); color: var(--on-accent); border: 0; border-radius: 2px;
+    font-family: 'Courier New', ui-monospace, monospace; font-weight: 800; letter-spacing: 1px;
+  }
+  .category-toggle:hover .category-count { background: var(--accent-light); color: var(--on-accent); }
+  .category-header::after { background: linear-gradient(90deg, var(--accent), rgba(232, 100, 28, 0.2) 60%, transparent); width: 150px; }
+
+  /* ---------- card: il numero di matricola, le sbarre al passaggio ---------- */
+  .show-number {
+    background: #ece7dd; color: #121212; border: 0; border-radius: 2px; backdrop-filter: none;
+    font-family: 'Courier New', ui-monospace, monospace; font-weight: 800;
+  }
+  .show-number .legend-crown { color: #4f78b8; }
+  .show-card::after {
+    content: ''; position: absolute; inset: 0; border-radius: var(--radius); pointer-events: none; z-index: 2;
+    background: repeating-linear-gradient(90deg, transparent 0 30px, rgba(150, 158, 165, 0.55) 30px 32px, rgba(30, 33, 36, 0.7) 32px 36px, transparent 36px 66px);
+    opacity: 0; transform: translateY(-8%);
+    transition: opacity 0.25s ease, transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .show-card:hover::after { opacity: 0.45; transform: none; }
+  .ep-progress-mini-bar { background: rgba(232, 100, 28, 0.16); }
+  .ep-progress-mini-fill { background: linear-gradient(90deg, var(--accent-dark), var(--accent)); }
+
+  /* ---------- epopee: il braccio di massima sicurezza ---------- */
+  .crown-icon::before, .legend-crown::before, .legend-crown-mini::before { content: "\f6d9"; }
+  .legend-seasons-badge { background: linear-gradient(135deg, #4f78b8, var(--gold)); color: #0b1422; }
+  .legend-poster { background: #141c28; }
+
+  .empty-msg-rich svg { display: none; }
+  .empty-msg-rich::before {
+    content: ''; width: 132px; height: 96px; margin-bottom: 8px;
+    background: url(../assets/themes/prison/crane@280.webp) center / contain no-repeat;
+  }
+
+  .rating-fab .fa-star::before { content: "\f084"; }
+
+  /* ---------- schede ---------- */
+  .modal-overlay { background: rgba(6, 7, 8, 0.9); }
+  .modal-header { position: relative; }
+  .modal-header::after {
+    content: ''; position: absolute; left: 0; right: 0; bottom: -3px; height: 5px;
+    background: repeating-linear-gradient(45deg, var(--accent) 0 10px, #141414 10px 20px);
+    opacity: 0.85;
+  }
+  .modal-content:not(.edit-modal):not(.theme-modal):has(> .modal-body)::after {
+    content: ''; display: block; height: 44px; margin: 0 0 18px;
+    background: url(../assets/themes/prison/barbed@640.webp) 0 50% / 640px 48px repeat-x;
+    opacity: 0.85;
+  }
+
+  /* ---------- schermi stretti ---------- */
+  /* fino a 1024px la barra mette i testi al centro: gli oggetti si fanno piccoli nell'angolo */
+  @media (max-width: 1024px) {
+    .td-crane { right: 12px; top: 40px; width: 140px; height: 100px; }
+    .ts-plan { background-size: 560px auto; opacity: 0.12; }
+  }
+  @media (max-width: 640px) {
+    .td-crane { display: none; }
+    .ts-fence { height: 150px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .td-beam { display: none; }
+    .td-crane { animation: none; }
+    .show-card::after { transition: none; }
+  }
+}

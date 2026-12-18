@@ -1,0 +1,58 @@
+{
+  "theme": "disincanto",
+  "assets": [
+    {
+      "name": "bunting",
+      "role": "festone di stendardi sul bordo alto della barra, ripetuto in orizzontale",
+      "alpha": "keep",
+      "source": "procedurale:render_disincanto.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "bunting@640.webp",
+        "bunting@1280.webp"
+      ],
+      "kb": 32.0
+    },
+    {
+      "name": "castle",
+      "role": "colline, castello e luna in fondo alla pagina (scena)",
+      "alpha": "keep",
+      "source": "procedurale:render_disincanto.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "castle@960.webp",
+        "castle@1920.webp"
+      ],
+      "kb": 52.9
+    },
+    {
+      "name": "parchment",
+      "role": "pergamena dei nastri con i nomi delle categorie",
+      "alpha": "none",
+      "source": "procedurale:render_disincanto.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "parchment@320.webp",
+        "parchment@640.webp"
+      ],
+      "kb": 6.5
+    },
+    {
+      "name": "tankard",
+      "role": "boccale di peltro con la schiuma nella barra (oggetto)",
+      "alpha": "keep",
+      "source": "procedurale:render_disincanto.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "tankard@165.webp",
+        "tankard@330.webp"
+      ],
+      "kb": 21.6
+    }
+  ],
+  "total_kb": 113.0
+}
