@@ -1,6 +1,18 @@
 // TVTRACKER — service worker
 // Va posizionato nella stessa cartella di index.html (la registrazione usa './sw.js')
 //
+// [v27] Gli altri cinque temi delle serie, con immagini renderizzate a costo
+// zero (render_*.py, nessun servizio a pagamento): Prison Break (cemento,
+// filo spinato, rete, gru di carta, linee della pianta del carcere), Rick and
+// Morty (spazio, vortice verde, melma che cola, beuta), Disincanto (castello
+// al chiaro di luna, festoni, boccale, pergamene e sigilli di ceralacca, titoli
+// in Grenze Gotisch), The Walking Dead (rovine nella nebbia, assi inchiodate,
+// katana, segni a spruzzo) e Agents of S.H.I.E.L.D. (griglia esagonale, globo
+// olografico, angoli HUD, binario di metallo, cartella riservata). Le anteprime
+// del pannello sono screenshot WebP. Fino a 1024px gli oggetti dei temi si
+// fanno piccoli nell'angolo (la barra li' centra i testi). Cambiati app.js,
+// themes/*.css, index.html; nuovi assets/themes/<tema>/ e fonts/grenze-*.
+//
 // [v26] Tema Dexter: teli, colature, goccia, vetrino e coltello diventano
 // immagini WebP con trasparenza (assets/themes/dexter/*.webp) al posto degli
 // SVG disegnati. Cambiato themes/dexter.css; stesse regole di cache del v25.
@@ -183,7 +195,7 @@
 // Ora l'HTML resta network-first (deve poter cambiare subito), mentre
 // styles.css e app.js passano dal ramo cache-first: si scaricano una volta sola
 // e cambiano solo quando cambia VERSION.
-const VERSION = 'v26';
+const VERSION = 'v27';
 const CACHE = `tvtracker-${VERSION}`;
 // [v25] Fogli e immagini dei temi in una cache a parte: si riempie solo con il
 // tema che si usa davvero (niente precache di tutti i temi) e non cresce oltre

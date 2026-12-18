@@ -1,0 +1,71 @@
+{
+  "theme": "twd",
+  "assets": [
+    {
+      "name": "katana",
+      "role": "katana nella barra (oggetto)",
+      "alpha": "keep",
+      "source": "procedurale:render_twd.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "katana@420.webp",
+        "katana@840.webp"
+      ],
+      "kb": 9.3
+    },
+    {
+      "name": "marks",
+      "role": "segni dei sopravvissuti a vernice spray (scena)",
+      "alpha": "keep",
+      "source": "procedurale:render_twd.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "marks@210.webp",
+        "marks@420.webp"
+      ],
+      "kb": 26.5
+    },
+    {
+      "name": "plank",
+      "role": "asse con i chiodi dietro i nomi delle categorie",
+      "alpha": "keep",
+      "source": "procedurale:render_twd.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "plank@260.webp",
+        "plank@520.webp"
+      ],
+      "kb": 3.2
+    },
+    {
+      "name": "planks",
+      "role": "assi inchiodate sul bordo basso della barra, ripetute in orizzontale",
+      "alpha": "keep",
+      "source": "procedurale:render_twd.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "planks@640.webp",
+        "planks@1280.webp"
+      ],
+      "kb": 10.4
+    },
+    {
+      "name": "ruins",
+      "role": "città in rovina e cavalcavia nella foschia, in fondo alla pagina (scena)",
+      "alpha": "keep",
+      "source": "procedurale:render_twd.py",
+      "prompt": "",
+      "created": "2026-12-18",
+      "files": [
+        "ruins@960.webp",
+        "ruins@1920.webp"
+      ],
+      "kb": 63.4
+    }
+  ],
+  "total_kb": 112.8
+}

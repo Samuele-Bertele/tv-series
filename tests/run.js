@@ -683,10 +683,14 @@ try {
 check('registro THEMES leggibile', Array.isArray(THEMES_SRC) && THEMES_SRC.length >= 3);
 const readyThemes = (THEMES_SRC || []).filter(t => t.ready);
 check('il Noir e\' il primo tema e il ripiego', THEMES_SRC?.[0]?.id === 'noir' && /const THEME_DEFAULT = 'noir'/.test(appJs));
-check('Dexter e How I Met Your Mother sono pronti',
-  ['dexter', 'himym'].every(id => readyThemes.some(t => t.id === id)));
+check('tutti e sette i temi delle serie sono pronti',
+  ['dexter', 'himym', 'prison', 'rick', 'disincanto', 'twd', 'shield'].every(id => readyThemes.some(t => t.id === id)));
+// Le anteprime del pannello sono screenshot veri del tema (WebP 640x360).
 check('ogni tema pronto ha la sua anteprima',
-  readyThemes.every(t => fs.existsSync(path.join(ROOT, `assets/themes/${t.id}/preview.svg`))));
+  readyThemes.every(t => fs.existsSync(path.join(ROOT, `assets/themes/${t.id}/preview.webp`))));
+check('le anteprime pesano poco (<= 20 KB l\'una)',
+  readyThemes.every(t => { const f = path.join(ROOT, `assets/themes/${t.id}/preview.webp`); return fs.existsSync(f) && fs.statSync(f).size <= 20 * 1024; }));
+check('il pannello usa le anteprime WebP', /preview\.webp/.test(appJs) && !/preview\.svg/.test(appJs));
 check('ogni tema pronto (tranne il Noir) ha il suo foglio',
   readyThemes.filter(t => t.id !== 'noir').every(t => themeCss[t.id]));
 check('nessun foglio di tema senza voce nel registro',
@@ -736,9 +740,11 @@ for (const [id, text] of Object.entries(themeCss)) {
   check(`${id}: ogni coppia testo/fondo passa AA`, fails.length === 0 && unchecked.length === 0, [...fails, ...unchecked].join('; '));
   check(`${id}: le terne RGB corrispondono ai colori`,
     ['accent', 'gold', 'panel-solid'].every(k => isHex(`--${k}`) && (tok[`--${k}-rgb`] || '').replace(/\s+/g, ' ') === rgbOf(tok[`--${k}`])));
-  // Fuori dal blocco dei token solo @keyframes e il @scope con il limite: una
-  // regola libera finirebbe anche dentro la scheda con il tema di un'altra serie.
+  // Fuori dal blocco dei token solo @keyframes, @font-face e il @scope con il
+  // limite: una regola libera finirebbe anche dentro la scheda con il tema di
+  // un'altra serie. (@font-face non applica niente: dichiara solo il font.)
   const outer = text.replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/@font-face\s*\{[^}]*\}/g, '')
     .replace(new RegExp(`\\[data-theme="${id}"\\]\\s*\\{[^}]*\\}`), '')
     .replace(/@keyframes [\w-]+\s*\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '');
   const scopeOpen = outer.indexOf(`@scope ([data-theme="${id}"]) to (:scope [data-theme]) {`);
@@ -2272,7 +2278,9 @@ if (!jsdomOk) {
       check('scheda di Dexter: tema Dexter anche con l\'app in Noir', auto(1405) === 'dexter');
       check('scheda di uno spin-off: stesso tema', auto(131927) === 'dexter');
       check('scheda di una serie senza tema: niente', auto(999999) === '');
-      check('scheda di una serie con tema non ancora pronto: niente', auto(2288) === '');
+      check('scheda di Prison Break: tema Prison Break', auto(2288) === 'prison');
+      check('scheda di Rick and Morty, Disincanto, TWD, S.H.I.E.L.D.: il loro tema',
+        auto(60625) === 'rick' && auto(73021) === 'disincanto' && auto(1402) === 'twd' && auto(1403) === 'shield');
       await w1.__t.setAutoTheme(false);
       check('opzione spenta: la scheda resta col tema dell\'app', auto(1405) === '');
       await w1.__t.setAutoTheme(true); await w1.__t.setTheme('dexter');
@@ -2284,9 +2292,8 @@ if (!jsdomOk) {
       const radios = panel ? [...panel.querySelectorAll('input[name="tvtheme"]')] : [];
       check('pannello: un radio per ogni tema pronto, quello attivo selezionato',
         radios.length === readyThemes.length && radios.find(r => r.checked)?.value === 'dexter');
-      check('pannello: i temi in arrivo sono elencati, non selezionabili',
-        /In arrivo: .*Prison Break/.test(panel?.querySelector('.theme-upcoming')?.textContent || '')
-        && !radios.some(r => r.value === 'prison'));
+      check('pannello: tutti i temi pronti, nessuna riga "In arrivo"',
+        !panel?.querySelector('.theme-upcoming') && ['prison', 'rick', 'disincanto', 'twd', 'shield'].every(id => radios.some(r => r.value === id)));
       check('pannello: le anteprime sono decorative', [...(panel?.querySelectorAll('.theme-tile-art') || [])].every(i => i.getAttribute('alt') === ''));
       const himymRadio = radios.find(r => r.value === 'himym');
       if (himymRadio) { himymRadio.checked = true; himymRadio.dispatchEvent(new w1.Event('change')); }
@@ -2308,9 +2315,9 @@ if (!jsdomOk) {
 
       // Un tema non ancora pronto su questo dispositivo (arrivato da una
       // versione piu' nuova) si mostra come Noir ma non si cancella.
-      const w2 = await boot({ 'tvtracker:guest:prefs': JSON.stringify({ theme: 'rick', autoTheme: true }) });
+      const w2 = await boot({ 'tvtracker:guest:prefs': JSON.stringify({ theme: 'futurama', autoTheme: true }) });
       check('tema sconosciuto: si vede il Noir', !w2.document.documentElement.hasAttribute('data-theme'));
-      check('tema sconosciuto: la scelta resta salvata', JSON.parse(w2.localStorage.getItem('tvtracker:guest:prefs')).theme === 'rick');
+      check('tema sconosciuto: la scelta resta salvata', JSON.parse(w2.localStorage.getItem('tvtracker:guest:prefs')).theme === 'futurama');
 
       const w3 = await boot();
       check('nessuna scelta: Noir, nessuna scena', !w3.document.documentElement.hasAttribute('data-theme') && !w3.document.querySelector('.theme-scene'));

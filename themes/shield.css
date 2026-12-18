@@ -1,0 +1,224 @@
+/* =====================================================================
+   TVTRACKER — tema AGENTS OF S.H.I.E.L.D.: il centro operativo
+   ---------------------------------------------------------------------
+   Sala comando in penombra: blu notte, il blu elettrico degli schermi come
+   accento, l'argento al posto dell'oro. Gli oggetti: il globo olografico,
+   la griglia esagonale e le linee di scansione, gli angoli da mirino, il
+   bordo di consolle con le spie, il fascicolo col timbro nel piede.
+   Nessuna aquila, nessuno stemma: solo apparati generici.
+
+   Immagini raster renderizzate da render_shield.py (globo, consolle,
+   fascicolo); la griglia è un disegno a linee (hexgrid.svg). Provenienza e
+   pesi in assets/themes/shield/manifest.json.
+   ===================================================================== */
+
+[data-theme="shield"] {
+  color-scheme: dark;
+  --bg: #0a1020;
+  --bg-soft: #0d1428;
+  --bg-card: #121b33;
+
+  --accent: #2f6fe0;
+  --accent-hover: #3d7cf0;
+  --accent-light: #5b93f5;
+  --accent-dark: #1d4aa0;
+  --accent-rgb: 47, 111, 224;
+  --accent-glow: rgba(47, 111, 224, 0.34);
+  --accent-text: #6ea4ff;
+  --on-accent: #ffffff;
+
+  /* l'argento al posto dell'oro */
+  --gold: #c5cfdc;
+  --gold-dark: #8e9aab;
+  --gold-light: #e4eaf2;
+  --gold-rgb: 197, 207, 220;
+  --gold-glow: rgba(197, 207, 220, 0.3);
+  --gold-text: #c5cfdc;
+  --gold-text-soft: #b5c0cf;
+
+  --text: #e6ecf5;
+  --text-muted: #97a4bc;
+
+  --info: #a9c8f0;
+  --info-deep: #6f8fbf;
+  --info-rgb: 169, 200, 240;
+  --rec: #c3c6e0;
+  --rec-strong: #e8eaf8;
+  --rec-rgb: 195, 198, 224;
+
+  --panel: linear-gradient(135deg, #0d1428 0%, #131d38 100%);
+  --panel-modal: linear-gradient(135deg, #131d38 0%, #0a1020 100%);
+  --panel-nav: linear-gradient(180deg, #0f1730 0%, #0a1020 100%);
+  --panel-border: #1e2a48;
+  --panel-border-strong: #26345a;
+  --pop: #16213d;
+  --pop-alt: #121b33;
+  --pop-border: #2c3b62;
+  --pop-border-soft: #253356;
+  --panel-solid: #0e1529;
+  --panel-solid-rgb: 14, 21, 41;
+
+  --row-hover: rgba(47, 111, 224, 0.08);
+  --legend-panel: linear-gradient(160deg, #161d2c 0%, #10161f 60%, #161d2c 100%);
+  --legend-title-color: #ffffff;
+  --skeleton-a: #121b33;
+  --skeleton-b: #1b2747;
+  --scrollbar: #1d3a75;
+  --card-glow: 47, 111, 224;
+
+  --hero-opacity: 0.7;
+  --hero-filter: blur(18px) saturate(0.55) brightness(0.48) hue-rotate(10deg);
+  --modal-art-0: rgba(19, 29, 56, 0);
+  --modal-art-1: rgba(19, 29, 56, 0.76);
+  --modal-art-2: #131d38;
+}
+
+@keyframes sh-boot {
+  0%   { opacity: 0; transform: scale(0.9); filter: brightness(2.2); }
+  40%  { opacity: 0.6; }
+  55%  { opacity: 0.25; }
+  100% { opacity: 1; transform: none; filter: none; }
+}
+@keyframes sh-scan { from { transform: translateY(-10vh); opacity: 0.9; } to { transform: translateY(110vh); opacity: 0; } }
+
+@scope ([data-theme="shield"]) to (:scope [data-theme]) {
+
+  ::selection { background: rgba(47, 111, 224, 0.75); color: #ffffff; }
+
+  /* ---------- scena: griglia, linee di scansione, una passata di scanner ---------- */
+  .ts-hex {
+    background: url(../assets/themes/shield/hexgrid.svg) 0 0 / 585px auto repeat;
+    -webkit-mask-image: radial-gradient(120% 90% at 85% 10%, #000, transparent 75%);
+            mask-image: radial-gradient(120% 90% at 85% 10%, #000, transparent 75%);
+    opacity: 0.16;
+  }
+  .ts-scan {
+    background:
+      radial-gradient(800px 500px at 85% 0%, rgba(47, 111, 224, 0.14), transparent 70%),
+      repeating-linear-gradient(0deg, rgba(110, 164, 255, 0.035) 0 1px, transparent 1px 4px);
+  }
+  .ts-scan::after {
+    content: ''; position: absolute; left: 0; right: 0; top: 0; height: 90px;
+    background: linear-gradient(transparent, rgba(110, 164, 255, 0.10), transparent);
+    animation: sh-scan 2.6s 0.3s ease-in both;
+  }
+
+  .resume-section, .upcoming-section, .legends-section, .recs-section, .search-bar-wrap {
+    background-color: rgba(var(--panel-solid-rgb), 0.92);
+  }
+  .site-footer { background-color: rgba(var(--panel-solid-rgb), 0.9); border-radius: var(--radius); }
+
+  /* ---------- barra in alto: la consolle ---------- */
+  .top-bar::before { background: linear-gradient(90deg, transparent, var(--accent-dark) 15%, var(--accent-text) 50%, var(--accent-dark) 85%, transparent); }
+  .td-globe {
+    right: 70px; top: 14px; width: 300px; height: 300px;
+    background: url(../assets/themes/shield/globe@310.webp) center / contain no-repeat;
+    background-image: image-set(url(../assets/themes/shield/globe@310.webp) 1x, url(../assets/themes/shield/globe@620.webp) 2x);
+    animation: sh-boot 1.4s 0.5s ease-out both;
+  }
+  /* angoli da mirino attorno alla barra */
+  .td-hud {
+    inset: 10px;
+    background:
+      linear-gradient(var(--accent-text), var(--accent-text)) 0 0 / 26px 2px, linear-gradient(var(--accent-text), var(--accent-text)) 0 0 / 2px 26px,
+      linear-gradient(var(--accent-text), var(--accent-text)) 100% 0 / 26px 2px, linear-gradient(var(--accent-text), var(--accent-text)) 100% 0 / 2px 26px,
+      linear-gradient(var(--accent-text), var(--accent-text)) 0 100% / 26px 2px, linear-gradient(var(--accent-text), var(--accent-text)) 0 100% / 2px 26px,
+      linear-gradient(var(--accent-text), var(--accent-text)) 100% 100% / 26px 2px, linear-gradient(var(--accent-text), var(--accent-text)) 100% 100% / 2px 26px;
+    background-repeat: no-repeat;
+    opacity: 0.55;
+  }
+  .td-rail {
+    left: 0; right: 0; bottom: 0; height: 24px;
+    background: url(../assets/themes/shield/rail@640.webp) 0 0 / 640px 24px repeat-x;
+    background-image: image-set(url(../assets/themes/shield/rail@640.webp) 1x, url(../assets/themes/shield/rail@1280.webp) 2x);
+    box-shadow: 0 -1px 0 rgba(110, 164, 255, 0.25);
+  }
+  .logo { letter-spacing: 2px; text-shadow: 0 0 22px rgba(47, 111, 224, 0.6); }
+  .theme-motto { color: #aebad0; font-family: ui-monospace, 'Courier New', monospace; font-style: normal; letter-spacing: 0.5px; }
+  .theme-motto::before {
+    content: "\f577"; font-family: 'Font Awesome 6 Free'; font-weight: 900; font-style: normal;
+    margin-right: 8px; color: var(--accent-text);
+  }
+
+  .loading-bar { background: repeating-linear-gradient(90deg, var(--accent-text) 0 10px, transparent 10px 14px); background-size: 200% 100%; }
+
+  /* ---------- categorie: la linguetta del fascicolo ---------- */
+  .category-toggle::before { width: 10px; height: 10px; border-radius: 0; background: transparent; border: 2px solid var(--accent-text); transform: rotate(45deg); }
+  .category-label {
+    padding: 6px 16px 5px; color: #dbe7ff; letter-spacing: 2.5px;
+    background: rgba(110, 164, 255, 0.1); border: 1px solid rgba(110, 164, 255, 0.4); border-bottom: 0;
+    border-radius: 6px 6px 0 0;
+  }
+  .category-count {
+    background: transparent; color: var(--accent-text); border: 1px solid rgba(110, 164, 255, 0.55);
+    font-family: ui-monospace, 'Courier New', monospace; font-weight: 700;
+  }
+  .category-toggle:hover .category-count { background: rgba(110, 164, 255, 0.14); color: #ffffff; }
+  .category-header::after { background: linear-gradient(90deg, var(--accent-text), rgba(110, 164, 255, 0.2) 60%, transparent); width: 170px; }
+
+  /* ---------- card: il mirino che aggancia il bersaglio ---------- */
+  .show-card::after {
+    content: ''; position: absolute; inset: -4px; pointer-events: none; z-index: 2; opacity: 0;
+    background:
+      linear-gradient(var(--accent-text), var(--accent-text)) 0 0 / 18px 2px, linear-gradient(var(--accent-text), var(--accent-text)) 0 0 / 2px 18px,
+      linear-gradient(var(--accent-text), var(--accent-text)) 100% 0 / 18px 2px, linear-gradient(var(--accent-text), var(--accent-text)) 100% 0 / 2px 18px,
+      linear-gradient(var(--accent-text), var(--accent-text)) 0 100% / 18px 2px, linear-gradient(var(--accent-text), var(--accent-text)) 0 100% / 2px 18px,
+      linear-gradient(var(--accent-text), var(--accent-text)) 100% 100% / 18px 2px, linear-gradient(var(--accent-text), var(--accent-text)) 100% 100% / 2px 18px;
+    background-repeat: no-repeat;
+    transform: scale(1.06);
+    transition: opacity 0.2s ease, transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .show-card:hover::after { opacity: 1; transform: none; }
+  .show-number {
+    background: rgba(10, 16, 32, 0.85); color: var(--accent-text); border: 1px solid rgba(110, 164, 255, 0.5);
+    font-family: ui-monospace, 'Courier New', monospace;
+  }
+  .ep-progress-mini-bar { background: rgba(47, 111, 224, 0.16); }
+  .ep-progress-mini-fill { background: repeating-linear-gradient(90deg, var(--accent-text) 0 6px, transparent 6px 8px); }
+
+  .crown-icon::before, .legend-crown::before, .legend-crown-mini::before { content: "\f5a2"; }
+  .legend-seasons-badge { background: linear-gradient(135deg, var(--gold-dark), var(--gold)); color: #0b1220; }
+  .legend-poster { background: #161d2c; }
+
+  .empty-msg-rich svg { display: none; }
+  .empty-msg-rich::before {
+    content: ''; width: 132px; height: 96px; margin-bottom: 8px;
+    background: url(../assets/themes/shield/folder@230.webp) center / contain no-repeat;
+  }
+
+  .rating-fab .fa-star::before { content: "\f3ed"; }
+
+  /* ---------- schede ---------- */
+  .modal-overlay { background: rgba(4, 8, 18, 0.9); }
+  .modal-header { position: relative; }
+  .modal-header::after {
+    content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent-text) 20%, #ffffff 50%, var(--accent-text) 80%, transparent);
+    box-shadow: 0 0 10px rgba(110, 164, 255, 0.7);
+  }
+
+  /* ---------- piede: il fascicolo sul tavolo ---------- */
+  .site-footer { margin-top: 150px; }
+  .td-folder {
+    left: 50%; top: -128px; width: 200px; height: 144px; transform: translateX(-50%) rotate(-5deg);
+    background: url(../assets/themes/shield/folder@230.webp) center / contain no-repeat;
+    background-image: image-set(url(../assets/themes/shield/folder@230.webp) 1x, url(../assets/themes/shield/folder@460.webp) 2x);
+    filter: drop-shadow(0 12px 14px rgba(0, 0, 0, 0.55));
+  }
+
+  /* fino a 1024px la barra mette i testi al centro: gli oggetti si fanno piccoli nell'angolo */
+  @media (max-width: 1024px) {
+    .td-globe { right: 6px; top: 20px; width: 150px; height: 150px; opacity: 0.85; }
+  }
+  @media (max-width: 640px) {
+    .td-globe { width: 72px; height: 72px; top: 8px; right: 8px; }
+    .td-folder { width: 150px; height: 108px; top: -100px; }
+    .site-footer { margin-top: 120px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .td-globe, .ts-scan::after { animation: none; }
+    .ts-scan::after { display: none; }
+    .show-card::after { transition: none; }
+  }
+}
