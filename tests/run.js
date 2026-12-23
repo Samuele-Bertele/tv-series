@@ -665,9 +665,9 @@ group('9h. v24: piattaforme e serie in piu\' categorie (struttura)');
   check('la riga delle piattaforme sta nella pagina e sparisce in stampa',
     /<div class="plat-bar" id="platformBar" hidden><\/div>/.test(html)
     && /@media print \{ \.plat-bar \{ display: none !important; \} \}/.test(css));
-  check('sul telefono la riga scorre, con loghi da almeno 44px',
-    /\.plat-row \{\s*flex-wrap: nowrap; overflow-x: auto;/.test(css) && [...css.matchAll(/--plat-size: (\d+)px/g)].every(m => Number(m[1]) >= 44)
-    && /height: var\(--plat-size\); min-width: var\(--plat-size\)/.test(css));
+  check('loghi centrati che vanno a capo, da almeno 44px',
+    /\.plat-row \{\s*display: flex; flex-wrap: wrap; justify-content: center;/.test(css) && [...css.matchAll(/--plat-size: (\d+)px/g)].every(m => Number(m[1]) >= 44)
+    && /width: var\(--plat-size\); min-height: var\(--plat-size\)/.test(css));
   check('statistiche: le copie di una serie si raccolgono prima di contarle',
     /const librarySeries = \(/.test(appJs) && /const series = librarySeries\(\{ includeFuture, includeWatching \}\);/.test(appJs)
     && !/seenTitles/.test(appJs));

@@ -4,6 +4,10 @@
 // [v34] Il mostro di Firenze ha 2 episodi da circa 65 minuti, non una puntata
 // unica: TMDB lo cataloga come film. Cambiati app.js, index.html.
 //
+// [v33] Loghi delle piattaforme piu' grandi, centrati e distanziati; sul
+// telefono vanno a capo. Nome e numero della scelta stanno sotto il logo.
+// Cambiati app.js, styles.css, index.html.
+//
 // [v32] Filtro per piattaforma: solo i loghi, quadrati con gli angoli tondi
 // come le app sul telefono. Nome e numero di serie compaiono quando la
 // piattaforma e' scelta. Cambiati app.js, styles.css, index.html.

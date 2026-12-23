@@ -4051,26 +4051,28 @@ html { color-scheme: dark; }
 /* ==================== [v24] PIATTAFORME ====================
    Riga di filtri sotto la ricerca. [v32] Ogni piattaforma e' il suo logo
    ufficiale (TMDB), quadrato con gli angoli tondi come un'app sul telefono,
-   senza scritte. Scelta, si allarga e mostra nome e numero di serie. Sul
-   telefono la riga scorre in orizzontale invece di andare a capo: resta una
-   riga sola sopra la libreria. */
-.plat-bar { --plat-size: 52px; --plat-radius: 14px; margin: calc(var(--space-6) * -0.5) 0 var(--space-6); }
+   senza scritte. Scelta, mostra sotto il logo nome e numero di serie.
+   [v33] Icone piu' grandi, centrate e distanziate; sul telefono vanno a capo
+   (quattro per riga) come nella schermata Home. Le scritte stanno sotto e non
+   di fianco: in una riga centrata, allargando un riquadro si sposterebbero
+   tutti gli altri sotto il dito. */
+.plat-bar { --plat-size: 76px; --plat-radius: 19px; margin: 0 0 var(--space-6); }
 .plat-bar[hidden] { display: none; }
 .plat-row {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3);
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: var(--space-5) var(--space-6);
 }
 .plat-chip {
-  position: relative; display: inline-flex; align-items: center;
-  height: var(--plat-size); min-width: var(--plat-size); padding: 0; border: 0; border-radius: var(--plat-radius);
-  background: none; color: var(--text); font: inherit; text-align: left; white-space: nowrap;
+  position: relative; display: flex; flex-direction: column; align-items: center; flex-shrink: 0;
+  width: var(--plat-size); min-height: var(--plat-size); padding: 0; border: 0; border-radius: var(--plat-radius);
+  background: none; color: var(--text); font: inherit; text-align: center; white-space: nowrap;
   cursor: pointer; transition: var(--transition);
 }
 .plat-chip:active { transform: scale(0.95); }
-.plat-chip[aria-pressed="true"] {
-  background: rgba(var(--accent-rgb), 0.14); box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.7);
+.plat-chip[aria-pressed="true"] .plat-logo {
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--accent);
 }
 .plat-chip:focus-visible, .plat-clear:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-.plat-chip[aria-pressed="true"]:focus-visible { outline-offset: 4px; }
+.plat-chip[aria-pressed="true"]:focus-visible { outline-offset: 8px; }
 .plat-logo {
   position: relative; display: grid; place-items: center; flex-shrink: 0;
   width: var(--plat-size); height: var(--plat-size); border-radius: var(--plat-radius); overflow: hidden;
@@ -4083,19 +4085,19 @@ html { color-scheme: dark; }
   box-shadow: inset 0 0 0 1px rgba(255,255,255,0.12); transition: var(--transition);
 }
 .plat-logo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.plat-mark { font-size: var(--fs-md); font-weight: 700; color: var(--text-muted); }
+.plat-mark { font-size: var(--fs-xl); font-weight: 700; color: var(--text-muted); }
 .plat-logo:has(img) .plat-mark { display: none; }
-.plat-text:not(.sr-only) { display: flex; flex-direction: column; gap: 2px; padding: 0 var(--space-4) 0 var(--space-3); line-height: 1.2; }
-.plat-name { font-size: var(--fs-md); font-weight: 700; }
-.plat-count { font-size: var(--fs-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.plat-text:not(.sr-only) { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-top: var(--space-3); line-height: 1.2; }
+.plat-name { font-size: var(--fs-sm); font-weight: 700; }
+.plat-count { font-size: var(--fs-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .plat-chip.is-opening .plat-text { animation: platOpen 0.22s ease-out; }
-@keyframes platOpen { from { opacity: 0; transform: translateX(-8px); } }
+@keyframes platOpen { from { opacity: 0; transform: translateY(-6px); } }
 @media (hover: hover) {
   .plat-chip:hover .plat-logo::after { box-shadow: inset 0 0 0 2px rgba(255,255,255,0.4); }
 }
 @media (prefers-reduced-motion: reduce) { .plat-chip.is-opening .plat-text { animation: none; } }
-.plat-foot { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: var(--space-4); row-gap: var(--space-1); margin-top: var(--space-2); padding-left: var(--space-1); }
-.plat-note { margin: 0; font-size: var(--fs-xs); color: var(--text-muted); }
+.plat-foot { display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; column-gap: var(--space-4); row-gap: var(--space-1); margin-top: var(--space-4); }
+.plat-note { margin: 0; text-align: center; font-size: var(--fs-xs); color: var(--text-muted); }
 .plat-note b { color: var(--text); font-weight: 700; }
 .plat-clear {
   display: inline-flex; align-items: center; gap: var(--space-1);
@@ -4109,14 +4111,7 @@ html { color-scheme: dark; }
   .plat-clear { padding: 14px 10px; margin: -14px -10px; }
 }
 @media (max-width: 768px) {
-  .plat-bar { --plat-size: 48px; --plat-radius: 13px; }
-  .plat-row {
-    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
-    margin: 0 calc(var(--space-4) * -1); padding: 6px var(--space-7) 6px var(--space-4); scroll-padding: 0 var(--space-7) 0 var(--space-4);
-    gap: 9px;
-    -webkit-mask-image: linear-gradient(90deg, black calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, black calc(100% - 28px), transparent);
-  }
-  .plat-row::-webkit-scrollbar { display: none; }
-  .plat-chip { flex-shrink: 0; }
+  .plat-bar { --plat-size: 64px; --plat-radius: 16px; }
+  .plat-row { gap: var(--space-5); max-width: 336px; margin: 0 auto; }
 }
 @media print { .plat-bar { display: none !important; } }
