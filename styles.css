@@ -3437,6 +3437,44 @@ body:has(.bulk-bar) .compare-bar { bottom: 96px; }
 .auth-note { margin: 0; font-size: var(--fs-base); color: var(--text-muted); line-height: 1.6; }
 .auth-fineprint { margin: 0; font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.5; }
 .auth-btn { width: 100%; justify-content: center; }
+.auth-switch { margin-top: var(--space-4); }
+.auth-switch[hidden] { display: none; }
+
+/* [v36] Ingresso senza account: tre scelte grandi, una per riga. */
+.entry-choices { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-6) 28px 28px; }
+.entry-choice {
+  display: flex; align-items: center; gap: var(--space-4);
+  width: 100%; padding: var(--space-4) var(--space-5);
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--surface-border-strong); border-radius: var(--radius-sm);
+  font-family: var(--font-body); text-align: left; cursor: pointer;
+  transition: var(--transition);
+}
+.entry-choice:hover { background: var(--surface-hover); }
+.entry-choice:disabled { opacity: 0.6; cursor: progress; }
+.entry-choice-main { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.12); }
+.entry-choice-main:hover { background: rgba(var(--accent-rgb), 0.2); }
+.entry-choice-icon { flex: 0 0 24px; text-align: center; font-size: var(--fs-xl); color: var(--accent-text); }
+.entry-choice-text { flex: 1; min-width: 0; }
+.entry-choice-text strong { display: block; font-size: var(--fs-lg); margin-bottom: var(--space-1); }
+.entry-choice-text span { display: block; font-size: var(--fs-base); color: var(--text-muted); line-height: 1.5; }
+
+/* [v36] Di chi sono le serie a video, sempre in vista sopra la libreria. */
+.creator-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-6); padding: var(--space-4) var(--space-5);
+  background: var(--surface); border: 1px solid var(--surface-border-strong); border-radius: var(--radius);
+}
+.creator-bar[hidden] { display: none; }
+.creator-bar > i { color: var(--accent-text); font-size: var(--fs-xl); }
+.creator-bar p { flex: 1 1 220px; margin: 0; font-size: var(--fs-md); line-height: 1.5; }
+.creator-bar-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+/* Sola lettura: via i comandi che esistono solo per modificare. */
+.creator-view .rating-fab,
+.creator-view .rating-fab-tooltip,
+.creator-view .side-nav-add,
+.creator-view .add-show-toggle,
+.creator-view .drop-hint { display: none; }
 
 .auth-sep {
   display: flex; align-items: center; gap: var(--space-4);
