@@ -74,6 +74,13 @@
   --modal-art-0: rgba(26, 30, 33, 0);
   --modal-art-1: rgba(26, 30, 33, 0.76);
   --modal-art-2: #1a1e21;
+  /* Ripiani della Videoteca: cemento e metallo. */
+  --shelf-wall: #131618;
+  --shelf-edge: #a3a9ad;
+  --shelf-board: #53595d;
+  --shelf-board-dark: #2a2e31;
+  --shelf-plate: #1a1e21;
+  --shelf-plate-text: #f0935f;
 }
 
 @keyframes pb-sweep {

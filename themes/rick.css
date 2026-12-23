@@ -71,6 +71,13 @@
   --modal-art-0: rgba(20, 26, 46, 0);
   --modal-art-1: rgba(20, 26, 46, 0.76);
   --modal-art-2: #141a2e;
+  /* Ripiani della Videoteca: lamiera del garage. */
+  --shelf-wall: #090c17;
+  --shelf-edge: #b7ec6c;
+  --shelf-board: #33502a;
+  --shelf-board-dark: #152414;
+  --shelf-plate: #141a2e;
+  --shelf-plate-text: #b7e67a;
 }
 
 @keyframes rm-ooze { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }

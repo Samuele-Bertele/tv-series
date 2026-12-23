@@ -7813,8 +7813,8 @@ const showStatistics = () => {
 };
 
 // ==================== [v23] VETRINA ====================
-// Nove schede da guardare piu' che da consultare, aperte dal pulsante
-// "Vetrina" (o dal menu ⋮ su telefono): Rewind dell'anno, calendario delle
+// Dieci schede da guardare piu' che da consultare, aperte dal pulsante
+// "Vetrina" (o dal menu ⋮ su telefono): Videoteca 3D (v35), Rewind dell'anno, calendario delle
 // visioni, linea del tempo, muro di locandine per colore, costellazione degli
 // attori, DNA dei gusti, generi contro il pubblico, passaporto, indovina la
 // serie. Stesso linguaggio delle statistiche (classi stx- riusate dove
@@ -7891,7 +7891,355 @@ const estimateNote = (exact, total) => (total - exact > 0.5
   ? `<p class="stx-note">${exact ? `${fmtInt(exact)} episodi hanno la data della spunta; gli altri ${fmtEpisodes(total - exact)}` : `Tutti gli ${fmtEpisodes(total)} episodi`} sono stimati dal diario (inizio e fine di ogni serie). Dalla v23 ogni spunta ha la sua data, e la stima si assottiglia da sola.</p>`
   : '');
 
-// ---------- 1. Rewind ----------
+// ---------- 1. Videoteca ----------
+// [v35] Le serie come cofanetti su scaffali. Sullo scaffale ogni serie e' un
+// dorso, largo quanto le sue stagioni; un tocco lo estrae e apre un cofanetto
+// 3D vero (sei facce in CSS, nessuna libreria) da girare col dito: davanti la
+// locandina, dietro i voti, di taglio una custodia per stagione.
+// Un solo elemento per scaffale sta nell'ordine di tabulazione: dentro ci si
+// muove con le frecce, altrimenti servirebbero 150 Tab per uscirne.
+const SHELF_ORDERS = [
+  { id: 'cat', label: 'Per categoria' },
+  { id: 'vote', label: 'Per voto' },
+  { id: 'color', label: 'Per colore' },
+];
+const SHELF_VOTES = [[9, 'Da 9 in su'], [8, 'Da 8 a 9'], [7, 'Da 7 a 8'], [6, 'Da 6 a 7'], [0, 'Sotto il 6']];
+const SHELF_HUES = [[0.045, 'Rossi'], [0.115, 'Arancioni'], [0.19, 'Gialli'], [0.44, 'Verdi'], [0.55, 'Azzurri'], [0.71, 'Blu'], [0.82, 'Viola'], [0.94, 'Rosa'], [1.01, 'Rossi']];
+
+const seasonsOf = (show) => Math.max(1, parseInt(showDetailsCache.get(show.title)?.number_of_seasons || show.seasons_count, 10) || 1);
+const spineWidth = (seasons) => Math.round(Math.min(84, 26 + (seasons - 1) * 5));
+
+const shelfItems = () => libraryEntries()
+  .filter(x => x.type !== 'todo' && x.type !== 'future')
+  .map(({ show, cat, type }) => ({
+    title: show.title, poster: show.poster || null, cat: cat.name, watching: type === 'watching',
+    seasons: seasonsOf(show), rating: ratingOf(show.title)?.average ?? null,
+  }));
+
+const shelvesOf = (items, order) => {
+  const byVote = (a, b) => (b.rating ?? -1) - (a.rating ?? -1) || a.title.localeCompare(b.title);
+  const groups = new Map();
+  const put = (key, x) => { if (!groups.has(key)) groups.set(key, []); groups.get(key).push(x); };
+  if (order === 'vote') {
+    for (const x of [...items].sort(byVote)) put(x.rating === null ? 'Senza voto' : SHELF_VOTES.find(([min]) => x.rating >= min)[1], x);
+  } else if (order === 'color') {
+    const hue = (x) => (x.poster && posterColors[x.poster] ? hueOf(posterColors[x.poster]) % 1 : null);
+    SHELF_HUES.forEach(([, label]) => { if (!groups.has(label)) groups.set(label, []); });
+    for (const x of [...items].sort((a, b) => (hue(a) ?? 9) - (hue(b) ?? 9))) {
+      const h = hue(x);
+      put(h === null ? 'Senza colore' : SHELF_HUES.find(([max]) => h < max)[1], x);
+    }
+  } else {
+    for (const x of items) put(x.cat, x);
+  }
+  return [...groups].filter(([, list]) => list.length).map(([label, list]) => ({ label, items: list }));
+};
+
+const spineTint = (poster) => (poster && posterColors[poster] ? ` --tile-rgb:${escapeHtml(posterColors[poster])};` : '');
+const spineHtml = (x) => `${x.poster ? `<img class="poster" src="${escapeHtml(smallPoster(x.poster))}" alt="" loading="lazy" draggable="false">` : ''}
+  <span class="vtk-spine-title">${escapeHtml(x.title)}</span><span class="vtk-spine-vote">${x.rating === null ? '' : fmtVote(x.rating)}</span>`;
+
+const renderShelf = (panel, ctx) => {
+  const items = shelfItems();
+  if (!items.length) {
+    panel.innerHTML = '<div class="vtr-empty"><p>Gli scaffali sono vuoti.</p><p>Aggiungi una serie che hai visto o che stai guardando e qui troverai il suo cofanetto.</p></div>';
+    return;
+  }
+  const seasons = items.reduce((n, x) => n + x.seasons, 0);
+  let order = ctx.ui.shelfOrder || 'cat';
+  let flat = [];
+  let alive = true, reading = false;
+  const boxes = () => [...panel.querySelectorAll('.vtk-box')];
+  const boxOf = (title) => boxes().find(b => flat[+b.dataset.box]?.title === title) || null;
+
+  const paint = () => {
+    const shelves = shelvesOf(items, order);
+    flat = shelves.flatMap(s => s.items);
+    const unread = items.filter(x => x.poster && !posterColors[x.poster]).length;
+    let i = 0;
+    panel.innerHTML = `<p class="vtr-lead"><b>${fmtInt(items.length)}</b> ${items.length === 1 ? 'cofanetto' : 'cofanetti'}, <b>${fmtInt(seasons)}</b> ${seasons === 1 ? 'stagione' : 'stagioni'}: più è spesso il dorso, più è lunga la serie. Toccane uno per tirarlo fuori.${
+      order === 'color' && unread && (reading || posterColorOff) ? (posterColorOff ? ' Non riesco a leggere i colori di alcune locandine.' : ` Sto ancora leggendo i colori: ne ${unread === 1 ? 'manca 1' : `mancano ${fmtInt(unread)}`}.`) : ''}</p>
+      <div class="vtk-orders" role="group" aria-label="Ordine degli scaffali">${SHELF_ORDERS.map(o =>
+        `<button type="button" class="stx-chip" data-order="${o.id}" aria-pressed="${o.id === order}">${o.label}</button>`).join('')}</div>
+      <div class="vtk-case">${shelves.map(s => `<section class="vtk-shelf" aria-label="${escapeHtml(s.label)}">
+        <div class="vtk-bay">${s.items.map((x, k) => `<button type="button" class="vtk-box${x.watching ? ' is-watching' : ''}" data-box="${i++}" tabindex="${k ? -1 : 0}"
+          aria-label="${escapeHtml(`${x.title}, ${x.seasons} ${x.seasons === 1 ? 'stagione' : 'stagioni'}${x.rating === null ? '' : `, voto ${fmtVote(x.rating)}`}${x.watching ? ', in corso' : ''}`)}"
+          style="--w:${spineWidth(x.seasons)}px; --lift:${parseInt(hashString(x.title), 16) % 4}; --k:${Math.min(k, 24)};${spineTint(x.poster)}"><span class="vtk-solid"><span class="vtk-spine">${spineHtml(x)}</span></span></button>`).join('')}</div>
+        <h3 class="vtk-plate"><span>${escapeHtml(s.label)}</span><small>${fmtInt(s.items.length)}</small></h3>
+      </section>`).join('')}</div>`;
+  };
+
+  // Col mouse o col focus il dorso si sporge e mostra di sbieco la locandina.
+  // La copertina si crea solo in quel momento: 150 facce 3D ferme peserebbero.
+  let peeked = null;
+  const unpeek = () => {
+    if (!peeked) return;
+    const box = peeked;
+    peeked = null;
+    box.classList.remove('is-peek');
+    setTimeout(() => { if (!box.classList.contains('is-peek')) box.querySelector('.vtk-peek')?.remove(); }, 320);
+  };
+  const peek = (box) => {
+    if (box === peeked) return;
+    unpeek();
+    const x = box && flat[+box.dataset.box];
+    if (!x) return;
+    peeked = box;
+    if (!box.querySelector('.vtk-peek')) {
+      const cover = document.createElement('span');
+      cover.className = 'vtk-peek';
+      cover.innerHTML = `${posterFallbackHtml(x.title)}${x.poster ? `<img class="poster" src="${escapeHtml(smallPoster(x.poster))}" alt="" draggable="false">` : ''}`;
+      box.querySelector('.vtk-solid').appendChild(cover);
+      void box.offsetWidth; // parte da ferma, altrimenti la transizione salta
+    }
+    box.classList.add('is-peek');
+  };
+  const onOver = (e) => { if (e.pointerType === 'mouse') peek(e.target.closest('.vtk-box')); };
+  const onLeave = () => unpeek();
+  const onFocus = (e) => {
+    const box = e.target.closest('.vtk-box');
+    if (box && box.matches(':focus-visible')) peek(box);
+  };
+
+  const onClick = (e) => {
+    const o = e.target.closest('[data-order]');
+    if (o) {
+      order = ctx.ui.shelfOrder = o.dataset.order;
+      peeked = null;
+      if (order === 'color') readColors();
+      paint();
+      panel.querySelector(`[data-order="${order}"]`)?.focus();
+      return;
+    }
+    const box = e.target.closest('.vtk-box');
+    if (!box) return;
+    unpeek();
+    openBoxSet(flat, +box.dataset.box, boxOf);
+  };
+  const onKey = (e) => {
+    const box = e.target.closest?.('.vtk-box');
+    if (!box) return;
+    const mates = [...box.parentElement.children];
+    const at = mates.indexOf(box);
+    const bays = [...panel.querySelectorAll('.vtk-bay')];
+    const bay = bays.indexOf(box.parentElement);
+    let to = null;
+    if (e.key === 'ArrowRight') to = mates[at + 1] || bays[bay + 1]?.firstElementChild;
+    else if (e.key === 'ArrowLeft') to = mates[at - 1] || bays[bay - 1]?.lastElementChild;
+    else if (e.key === 'ArrowDown') to = bays[bay + 1]?.children[Math.min(at, bays[bay + 1].children.length - 1)];
+    else if (e.key === 'ArrowUp') to = bays[bay - 1]?.children[Math.min(at, bays[bay - 1].children.length - 1)];
+    else if (e.key === 'Home') to = mates[0];
+    else if (e.key === 'End') to = mates[mates.length - 1];
+    else return;
+    e.preventDefault();
+    if (!to) return;
+    [...to.parentElement.children].forEach(b => { b.tabIndex = b === to ? 0 : -1; });
+    to.focus();
+  };
+
+  // I colori servono tutti solo per l'ordine per colore; negli altri casi
+  // bastano quelli gia' letti dalle card.
+  const readColors = () => {
+    const missing = items.filter(x => x.poster && !posterColors[x.poster]);
+    if (reading || !missing.length || posterColorOff) return;
+    reading = true;
+    let done = 0, timer = null;
+    missing.forEach(x => posterColorOf(x.poster).then(() => {
+      done++;
+      if (done === missing.length) reading = false;
+      if (alive && !timer) timer = setTimeout(() => {
+        timer = null;
+        if (!alive || order !== 'color' || !ctx.isCurrent('shelf')) return;
+        const focused = flat[+panel.querySelector('.vtk-box:focus')?.dataset.box]?.title;
+        peeked = null;
+        paint();
+        if (focused) boxOf(focused)?.focus({ preventScroll: true });
+      }, 900);
+    }));
+  };
+
+  // I dettagli TMDB possono arrivare dopo e ridisegnare la scheda: si torna
+  // dov'era lo scorrimento.
+  const onScroll = () => { ctx.ui.shelfScroll = panel.scrollTop; };
+  if (order === 'color') readColors();
+  paint();
+  panel.scrollTop = ctx.ui.shelfScroll || 0;
+  const events = [['pointerover', onOver], ['pointerleave', onLeave], ['focusin', onFocus], ['focusout', onLeave], ['click', onClick], ['keydown', onKey], ['scroll', onScroll]];
+  events.forEach(([n, f]) => panel.addEventListener(n, f));
+  return () => { alive = false; events.forEach(([n, f]) => panel.removeEventListener(n, f)); };
+};
+
+// Il cofanetto estratto. `sourceOf(titolo)` restituisce il dorso sullo scaffale:
+// il volo parte da li' e ci ritorna, anche se nel frattempo si e' passati a
+// un'altra serie o gli scaffali sono stati ridisegnati.
+const BOX_FRONT = 28;
+const BOX_BACK = 194;
+const openBoxSet = (list, index, sourceOf) => {
+  const still = prefersReducedMotion();
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay vtk-view';
+  modal.innerHTML = `<div class="modal-content vtk-stage">
+    <div class="modal-header"><h2></h2><button class="modal-close" aria-label="Rimetti a posto">&times;</button></div>
+    <div class="vtk-scene"><div class="vtk-fly"><div class="vtk-cube"></div></div><div class="vtk-floor" aria-hidden="true"></div></div>
+    <div class="vtk-info" aria-live="polite"></div>
+    <div class="vtk-controls">
+      <button type="button" class="btn btn-secondary vtk-step" data-step="-1" aria-label="Cofanetto precedente"><i class="fas fa-chevron-left" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-secondary" data-flip><i class="fas fa-rotate btn-icon" aria-hidden="true"></i> Gira</button>
+      <button type="button" class="btn btn-primary" data-open><i class="fas fa-circle-info btn-icon" aria-hidden="true"></i> Apri la scheda</button>
+      <button type="button" class="btn btn-secondary vtk-step" data-step="1" aria-label="Cofanetto successivo"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
+    </div>
+  </div>`;
+  const $ = (s) => modal.querySelector(s);
+  const scene = $('.vtk-scene'), fly = $('.vtk-fly'), cube = $('.vtk-cube');
+  let ry = BOX_FRONT, rx = -6, closing = false, hidden = null;
+
+  const showsFront = () => Math.cos(ry * Math.PI / 180) >= 0;
+  const turn = (y, x = rx) => {
+    ry = y; rx = Math.max(-28, Math.min(28, x));
+    cube.style.setProperty('--ry', `${round1(ry)}deg`);
+    cube.style.setProperty('--rx', `${round1(rx)}deg`);
+    $('[data-flip]').setAttribute('aria-label', showsFront() ? 'Gira: mostra i voti' : 'Gira: mostra la copertina');
+  };
+  const flip = () => {
+    const goal = showsFront() ? BOX_BACK : BOX_FRONT;
+    let next = Math.floor(ry / 360) * 360 + goal;
+    while (next <= ry + 20) next += 360;
+    turn(next, -6);
+  };
+  const hideSource = (title) => {
+    hidden?.classList.remove('is-out');
+    hidden = sourceOf(title);
+    hidden?.classList.add('is-out');
+    return hidden;
+  };
+  // Trasformazione che sovrappone il dorso del cofanetto al dorso sullo scaffale.
+  const shelfPose = (src) => {
+    const a = src?.getBoundingClientRect?.(), b = fly.getBoundingClientRect();
+    if (!a || !a.height || !b.height) return 'translate(0px, 40px) scale(0.6)';
+    return `translate(${round1(a.left + a.width / 2 - b.left - b.width / 2)}px, ${round1(a.top + a.height / 2 - b.top - b.height / 2)}px) scale(${(a.height / b.height).toFixed(3)})`;
+  };
+
+  const fill = () => {
+    const x = list[index];
+    const d = showDetailsCache.get(x.title);
+    const vote = ratingOf(x.title);
+    const w = watchData[x.title];
+    const span = computeWatchSummary(w);
+    const year = String(d?.first_air_date || '').slice(0, 4);
+    const nets = d?.networks && d.networks !== 'N/A' ? d.networks : '';
+    const notes = (w?.journal || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 3);
+    const rows = RATING_TOOLTIP_CATS.filter(c => typeof vote?.[c.key] === 'number');
+    $('.modal-header h2').textContent = x.title;
+    modal.style.setProperty('--n', Math.min(x.seasons, 14));
+    modal.style.setProperty('--d', `${Math.round(spineWidth(x.seasons) * 1.25)}px`);
+    if (x.poster && posterColors[x.poster]) modal.style.setProperty('--tile-rgb', posterColors[x.poster]);
+    else {
+      modal.style.removeProperty('--tile-rgb');
+      if (x.poster) posterColorOf(x.poster).then(rgb => { if (rgb && list[index] === x) modal.style.setProperty('--tile-rgb', rgb); });
+    }
+    cube.innerHTML = `
+      <div class="vtk-face vtk-front">${posterFallbackHtml(x.title)}${x.poster ? `<img class="poster" src="${escapeHtml(x.poster)}" alt="Locandina di ${escapeHtml(x.title)}" draggable="false">` : ''}</div>
+      <div class="vtk-face vtk-back">
+        <span class="vtk-back-vote">${vote ? fmtVote(vote.average) : '—'}</span>
+        <span class="vtk-back-label">${vote ? 'il tuo voto' : 'ancora senza voto'}</span>
+        ${rows.map(c => `<span class="vtk-back-row"><span>${escapeHtml(c.label)}</span><b>${fmtInt(vote[c.key])}</b><i><i class="${statsTier(vote[c.key])}" style="width:${vote[c.key] * 10}%"></i></i></span>`).join('')}
+        <span class="vtk-back-foot">${fmtInt(x.seasons)} ${x.seasons === 1 ? 'stagione' : 'stagioni'}</span>
+      </div>
+      <div class="vtk-face vtk-left" aria-hidden="true"><span class="vtk-spine">${spineHtml(x)}</span></div>
+      <div class="vtk-face vtk-right" aria-hidden="true"></div>
+      <div class="vtk-face vtk-top" aria-hidden="true"></div>
+      <div class="vtk-face vtk-bottom" aria-hidden="true"></div>`;
+    $('.vtk-info').innerHTML = `
+      <p class="vtk-meta">${[year, `${fmtInt(x.seasons)} ${x.seasons === 1 ? 'stagione' : 'stagioni'}`, nets].filter(Boolean).map(escapeHtml).join(' · ')}</p>
+      <p class="vtk-vote">${vote ? `${statsPill(vote.average)} <span>il tuo voto</span>` : '<span>Non l\'hai ancora votata</span>'}</p>
+      <h3>Diario</h3>
+      ${w?.startedAt || w?.finishedAt ? `<p>${w.startedAt ? `Iniziata il ${escapeHtml(formatWatchDate(w.startedAt))}` : ''}${w.startedAt && w.finishedAt ? ', finita' : w.finishedAt ? 'Finita' : ''}${w.finishedAt ? ` il ${escapeHtml(formatWatchDate(w.finishedAt))}` : ''}${span?.type === 'done' ? ` (${fmtInt(span.days)} ${span.days === 1 ? 'giorno' : 'giorni'})` : ''}.</p>` : ''}
+      ${notes.map(n => `<blockquote class="vtk-note">${escapeHtml(n.text)}<footer>${escapeHtml(formatWatchDate(n.date))}</footer></blockquote>`).join('')}
+      ${!notes.length && !w?.startedAt && !w?.finishedAt ? '<p>Nessuna nota: puoi scriverla dalla scheda della serie.</p>' : ''}`;
+    $('[data-step="-1"]').disabled = index === 0;
+    $('[data-step="1"]').disabled = index === list.length - 1;
+  };
+
+  // Il dorso guarda chi legge (90 gradi), poi il cofanetto si apre di tre quarti.
+  const enter = (from) => {
+    modal.classList.add('is-placing');
+    fly.style.transform = from;
+    turn(90, 0);
+    void cube.offsetWidth;
+    modal.classList.remove('is-placing');
+    fly.style.transform = '';
+    turn(BOX_FRONT, -6);
+  };
+  const step = (n) => {
+    const to = index + n;
+    if (closing || to < 0 || to >= list.length) return;
+    index = to;
+    fill();
+    hideSource(list[index].title)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    enter(still ? '' : `translate(${n * 60}px, 0px) scale(0.92)`);
+  };
+
+  const finish = () => { hidden?.classList.remove('is-out'); modal.remove(); };
+  const close = () => {
+    if (closing) return;
+    closing = true;
+    if (still) { finish(); return; }
+    const src = sourceOf(list[index].title);
+    const to = shelfPose(src);
+    modal.classList.add('is-closing');
+    fly.style.transform = to;
+    turn(Math.round((ry - 90) / 360) * 360 + 90, 0);
+    setTimeout(finish, 460);
+  };
+  modal.__dismiss = close; // Esc
+
+  let drag = null;
+  scene.addEventListener('pointerdown', (e) => {
+    if (e.button || closing) return;
+    drag = { x: e.clientX, y: e.clientY, ry, rx, t: e.timeStamp, lastX: e.clientX, v: 0, moved: false, id: e.pointerId };
+    try { scene.setPointerCapture(e.pointerId); } catch (err) { /* puntatore gia' rilasciato */ }
+  });
+  scene.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+    if (!drag.moved) { drag.moved = true; modal.classList.add('is-dragging'); }
+    drag.v = (e.clientX - drag.lastX) / Math.max(1, e.timeStamp - drag.t);
+    drag.lastX = e.clientX; drag.t = e.timeStamp;
+    turn(drag.ry + dx * 0.55, drag.rx - dy * 0.25);
+  });
+  const drop = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const { moved, v, t } = drag;
+    drag = null;
+    modal.classList.remove('is-dragging');
+    if (e.type === 'pointercancel') return;
+    if (!moved) { flip(); return; }
+    // Rilasciato in corsa: continua a girare un po' e si ferma da solo.
+    if (!still && e.timeStamp - t < 60) turn(ry + Math.max(-240, Math.min(240, v * 130)), rx);
+  };
+  scene.addEventListener('pointerup', drop);
+  scene.addEventListener('pointercancel', drop);
+
+  modal.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+  });
+  modal.querySelectorAll('[data-step]').forEach(b => { b.onclick = () => step(+b.dataset.step); });
+  $('[data-flip]').onclick = flip;
+  $('[data-open]').onclick = () => openShowDetails(list[index].title);
+  $('.modal-close').onclick = close;
+  modal.onclick = (e) => { if (e.target === modal) close(); };
+
+  fill();
+  mountModal(modal);
+  const src = sourceOf(list[index].title);
+  const from = still ? '' : shelfPose(src);
+  hideSource(list[index].title);
+  enter(from);
+};
+
+// ---------- 2. Rewind ----------
 const rewindOf = (year, days) => {
   const y = String(year);
   const perTitle = new Map(), perMonth = Array(12).fill(0);
@@ -8057,7 +8405,7 @@ const shareRewind = async (rw) => {
   }
 };
 
-// ---------- 2. Calendario ----------
+// ---------- 3. Calendario ----------
 const HM = { cell: 15, left: 30, top: 22 };
 const renderHeatmap = (panel, ctx) => {
   const year = ctx.year, days = ctx.days();
@@ -8131,7 +8479,7 @@ const renderHeatmap = (panel, ctx) => {
   svg.addEventListener('pointerleave', () => { statsTip.hide(); focus.setAttribute('cx', -20); });
 };
 
-// ---------- 3. Linea del tempo ----------
+// ---------- 4. Linea del tempo ----------
 const TL = { left: 8, right: 8, top: 26, row: 9 };
 const renderTimeline = (panel, ctx) => {
   const now = new Date().getFullYear();
@@ -8182,7 +8530,7 @@ const renderTimeline = (panel, ctx) => {
   svg.addEventListener('click', (e) => { const r = pick(e); if (r) { statsTip.hide(); openShowDetails(r.title); } });
 };
 
-// ---------- 4. Muro dei colori ----------
+// ---------- 5. Muro dei colori ----------
 // Il colore viene dalla stessa estrazione dell'alone delle card (cache in
 // localStorage, coda con al massimo due decodifiche). Se il CDN non lascia
 // leggere le immagini, il muro si ordina per voto e lo dice.
@@ -8238,7 +8586,7 @@ const renderWall = (panel, ctx) => {
   return () => { alive = false; };
 };
 
-// ---------- 5. Costellazione ----------
+// ---------- 6. Costellazione ----------
 const castGraph = () => {
   const actors = new Map();
   const shows = libraryEntries().filter(x => x.type !== 'todo' && x.type !== 'future');
@@ -8367,7 +8715,7 @@ const renderConstellation = (panel, ctx) => {
   });
 };
 
-// ---------- 6. DNA dei gusti ----------
+// ---------- 7. DNA dei gusti ----------
 const renderDna = (panel, ctx) => {
   const st = ctx.stats();
   const rows = mapRows(st.genres, 10);
@@ -8418,7 +8766,7 @@ const renderDna = (panel, ctx) => {
   });
 };
 
-// ---------- 7. Tu e il mondo ----------
+// ---------- 8. Tu e il mondo ----------
 const renderWorld = (panel, ctx) => {
   const st = ctx.stats();
   const byGenre = new Map();
@@ -8461,7 +8809,7 @@ const renderWorld = (panel, ctx) => {
   });
 };
 
-// ---------- 8. Passaporto ----------
+// ---------- 9. Passaporto ----------
 // Il paese d'origine (origin_country) entra nella cache dei dettagli dalla v23:
 // le serie scaricate prima non lo hanno finche' non vengono aggiornate. Il
 // pulsante "Completa" lo chiede subito a TMDB, sei serie alla volta.
@@ -8522,7 +8870,7 @@ const renderPassport = (panel, ctx) => {
   };
 };
 
-// ---------- 9. Indovina la serie ----------
+// ---------- 10. Indovina la serie ----------
 const GUESS_ROUNDS = 10;
 const GUESS_BLUR = [28, 18, 11, 5, 0];
 const renderGuess = (panel, ctx) => {
@@ -8599,6 +8947,7 @@ const renderGuess = (panel, ctx) => {
 };
 
 const VTR_PANELS = [
+  { id: 'shelf',    label: 'Videoteca',         hint: 'I tuoi cofanetti in 3D',     icon: 'fa-box-archive',    render: renderShelf },
   { id: 'rewind',   label: 'Rewind',            hint: "L'anno in serie",            icon: 'fa-backward',       render: renderRewind },
   { id: 'heatmap',  label: 'Calendario',        hint: 'Giorno per giorno',          icon: 'fa-calendar-days',  render: renderHeatmap },
   { id: 'timeline', label: 'Linea del tempo',   hint: 'Le serie nella storia',      icon: 'fa-bars-staggered', render: renderTimeline },
@@ -8610,7 +8959,7 @@ const VTR_PANELS = [
   { id: 'guess',    label: 'Indovina la serie', hint: 'Dieci locandine sfocate',    icon: 'fa-eye-slash',      render: renderGuess },
 ];
 
-const openVetrina = (startId = 'rewind') => {
+const openVetrina = (startId = 'shelf') => {
   const modal = document.createElement('div');
   modal.className = 'modal-overlay stx-overlay vtr-overlay';
   modal.innerHTML = `<div class="modal-content stx-modal vtr-modal">

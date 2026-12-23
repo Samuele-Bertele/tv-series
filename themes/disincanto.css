@@ -80,6 +80,13 @@
   --modal-art-0: rgba(34, 25, 54, 0);
   --modal-art-1: rgba(34, 25, 54, 0.76);
   --modal-art-2: #221936;
+  /* Ripiani della Videoteca: quercia del castello. */
+  --shelf-wall: #170f22;
+  --shelf-edge: #b98a56;
+  --shelf-board: #5a3b2a;
+  --shelf-board-dark: #2c1b18;
+  --shelf-plate: #221936;
+  --shelf-plate-text: #e6c98c;
 }
 
 @keyframes ds-unfurl { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
