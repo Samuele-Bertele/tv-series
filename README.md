@@ -11,6 +11,7 @@ Libreria e gestore di serie TV. App web statica (PWA), senza build: si apre
 - Voto per cast, trama, ambientazione, colonna sonora e coinvolgimento, con media e confronto con TMDB
 - **Voto per stagione**: gli stessi cinque assi, stagione per stagione, facoltativi e separati dal voto della serie
 - Scheda dettagli con trailer, cast, trama, stagioni e disponibilità streaming
+- **Serie sbagliata?** (v30): nella scheda e nel menu ⋮ della card, per scegliere a mano la voce TMDB giusta (anche incollandone il link, anche se TMDB la cataloga come film); voti e diario restano
 - Calendario delle prossime uscite
 - **Notifiche personalizzate**, anche ad app chiusa (Android, app installata): episodi in uscita (debutti, ritorni e finali con un testo proprio, "sei in pari" o "ti mancano N episodi"), "L'hai visto?" con il pulsante per segnarlo, nuove stagioni e date di debutto, serie concluse o cancellate, episodi da recuperare, riepilogo della settimana, numero sull'icona dell'app. Si regolano da ⋮ > Notifiche, con anteprima dal vivo sulle tue serie
 - Tempo di visione, diario di visione, avanzamento episodio per episodio con checklist per stagione; dalla v23 ogni spunta ha la sua data
@@ -19,7 +20,7 @@ Libreria e gestore di serie TV. App web statica (PWA), senza build: si apre
 - **Statistiche** ("Osservatorio", v22; dalla v24 una serie in più categorie conta una volta e una serie vista che è di nuovo in "Sto guardando" resta fra le viste): in apertura il **Nucleo**, un anello con il tempo (visto, rewatch, resta, lista d'attesa) e attorno un raggio per ogni serie vista o in corso, lungo quanto il tempo che ci hai passato e colorato col voto; il centro legge la serie o il pezzo d'anello indicato (mouse, tocco, frecce da tastiera), un clic apre la scheda, l'unità passa da ore a giorni a settimane. Poi serie viste e visioni totali con i rewatch (2 serie viste 3 volte = 2 serie, 6 visioni), episodi e stagioni, spettro dei voti a colonne che mostrano le serie di quella fascia, impronta a cinque assi con sopra la serie su cui passi, dispersione tuo voto / voto TMDB, generi, reti, decenni e tag che si aprono sulle serie, diario degli ultimi 12 mesi con cursore, stato su TMDB, categorie
 - **Account**: da ospite i dati restano su questo dispositivo; con l'accesso (anonimo o Google) la libreria si sincronizza
 - **Ricerca unificata**: un solo campo filtra la libreria e, da 3 caratteri, propone sotto le serie TMDB che non hai ancora
-- **Filtro per piattaforma** (v24): sotto la ricerca una riga con Netflix, Disney+, Prime Video, Paramount+, HBO Max e NOW (più Apple TV, RaiPlay e Crunchyroll quando almeno una serie ci si trova), ognuna con il solo logo, quadrato con gli angoli tondi come un'app; nome e numero di serie compaiono su quelle scelte (v29). Toccandone una o più resta la libreria divisa per categorie con le sole serie in abbonamento su quelle piattaforme in Italia; si somma alla ricerca. Dati JustWatch via TMDB
+- **Filtro per piattaforma** (v24): sotto la ricerca una riga con Netflix, Disney+, Prime Video, Paramount+, HBO Max e NOW (più Apple TV, RaiPlay e Crunchyroll quando almeno una serie ci si trova), ognuna con il solo logo, quadrato con gli angoli tondi come un'app; nome e numero di serie compaiono su quelle scelte (v32). Toccandone una o più resta la libreria divisa per categorie con le sole serie in abbonamento su quelle piattaforme in Italia; si somma alla ricerca. Dati JustWatch via TMDB
 - **Tag** liberi per serie, con filtro nella vista lista e ricerca
 - **Confronto** fianco a fianco di due serie (stagioni, episodi, voti, avanzamento, rete)
 - **Esportazione ICS** delle prossime uscite, da importare in qualsiasi calendario
@@ -478,6 +479,9 @@ di "il sito ci mette tanto a mostrare gli episodi nuovi":
   "Sto guardando", 24 per quelle in onda, 14 giorni per le finite; sempre se il
   "prossimo episodio" è già uscito), prima le serie in corso e quelle con un
   episodio in calendario. Parte all'avvio, al ritorno in primo piano e ogni ora.
+  Se l'abbinamento salvato (`tmdbId`, o `tmdbMovieId` per le docuserie che TMDB
+  cataloga come film) cambia, `dropMismatchedDetails()` butta la voce vecchia.
+  `tmdbLocked` segna le scelte fatte a mano, che `MATCH_FIXES` non tocca.
   **Ogni dato TMDB entra in cache da `storeDetails()`**, che decide se e'
   cambiato qualcosa di visibile (`detailsVersion`): è quello che fa ridisegnare.
 - **Ridisegni non richiesti dall'utente passano da `scheduleRender()`**
