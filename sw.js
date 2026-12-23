@@ -5,6 +5,10 @@
 // come le app sul telefono. Nome e numero di serie compaiono quando la
 // piattaforma e' scelta. Cambiati app.js, styles.css, index.html.
 //
+// [v31] Statistiche: i numeri grandi di "Serie viste" e "Visioni totali"
+// seguono i filtri "Sto guardando" e "Da vedere in futuro"; sotto resta il
+// numero pulito. Cambiati app.js e index.html.
+//
 // [v30] Serie abbinate male su TMDB: "Serie sbagliata?" nella scheda e nel menu
 // della card per scegliere quella giusta (anche incollando il link, anche se
 // TMDB la cataloga come film); corrette The Watcher, La guerra dei mondi, What

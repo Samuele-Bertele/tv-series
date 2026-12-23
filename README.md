@@ -438,7 +438,10 @@ oppure titolo senza maiuscole) e lo stato si decide guardandole tutte. Vista se
 almeno una copia lo è; se in più sta in "Sto guardando" è in `rewatching` e
 conta anche fra quelle in corso, con gli episodi spuntati come tempo di rewatch.
 Così `viste + (in corso − rewatching) + da vedere = libreria`, e nessun filtro
-può far crescere le serie viste spegnendosi. La tabella Categorie resta per
+può far crescere le serie viste spegnendosi. Dalla v31 i numeri grandi di "Serie
+viste" e "Visioni totali" sono `seenShown` e `viewingsShown`, che aggiungono le
+serie in corso e "in futuro" incluse dai filtri; `seen` e `viewings` restano i
+numeri puliti, scritti sotto. La tabella Categorie resta per
 copia: Dexter in due categorie compare in tutte e due le righe.
 
 **Tipo di categoria (v23).** Si legge solo con `categoryTypeOf(cat)`, e con le

@@ -6674,6 +6674,9 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
     shows: 0, seen: 0, watching: 0, todo: 0, missingDetails: 0,
     uniqueEpisodes: 0, rewatchEpisodes: 0, seasonsSeen: 0, totalViews: 0,
     viewings: 0, rewatchViews: 0, rewatchedShows: 0,
+    // [v31] Cio' che i filtri aggiungono ai due numeri grandi della Panoramica:
+    // serie in corso mai finite, serie "in futuro" mai viste, giri iniziati.
+    ongoingNew: 0, futureNew: 0, ongoingViews: 0,
     seenMin: 0, rewatchMin: 0, remainingMin: 0, backlogMin: 0,
     // Serie con visioni a 0 dentro una categoria numerata: hanno il numerino
     // sul poster ma non sono "viste" (badge "Da vedere"). Spiega lo scarto
@@ -6768,6 +6771,10 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
       const watched = prog?.watched || 0;
       const total = prog?.total || episodes;
       st.watching++;
+      if (!e.seen) st.ongoingNew++;
+      // Il giro in corso e' una visione in piu', salvo quando le visioni della
+      // serie sono gia' a meta' ("1,5"): li' viewingsOf l'ha gia' contato.
+      if (!e.seen || Number.isInteger(viewsOf(e.seen.show) ?? 1)) st.ongoingViews++;
       if (e.seen) {
         // Gia' fra le viste: rewatch o stagione nuova, in entrambi i casi gli
         // episodi spuntati sono tempo in piu' sopra le visioni gia' contate.
@@ -6786,6 +6793,7 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
     if (!e.seen && !e.watching) {
       st.todo++;
       st.backlogMin += episodes * runtime;
+      if (e.copies.some(c => c.catType === 'future')) st.futureNew++;
       if (e.copies.some(c => c.catType === 'custom')) st.todoInNumbered.push(title);
     }
 
@@ -6816,6 +6824,10 @@ const computeStatistics = ({ includeFuture = true, includeWatching = true } = {}
       }
     }
   }
+
+  // [v31] I numeri grandi seguono i filtri; seen e viewings restano puliti.
+  st.seenShown = st.seen + st.ongoingNew + st.futureNew;
+  st.viewingsShown = st.viewings + st.ongoingViews + st.futureNew;
 
   // ---- derivati sui voti ----
   const vals = st.rated.map(r => r.avg).sort((a, b) => a - b);
@@ -7245,14 +7257,30 @@ const renderStatisticsBody = (st, { unit = STATS_UNITS[0] } = {}) => {
   const toWatch = st.backlogMin + st.remainingMin;
   const everything = st.seenMin + st.rewatchMin + toWatch;
   const totalEpisodes = st.uniqueEpisodes + st.rewatchEpisodes;
-  // [v24] Le serie gia' viste e di nuovo in "Sto guardando" restano fra le
-  // viste e sono anche in corso: la parentesi dice quante, cosi' i numeri
-  // tornano (viste + in corso mai finite + da vedere = libreria).
+  // [v31] Il numero grande comprende cio' che i filtri includono, sotto c'e'
+  // quello pulito con le aggiunte: la somma torna sempre. Le serie gia' viste
+  // e di nuovo in "Sto guardando" sono gia' fra le viste, quindi fra le serie
+  // non si aggiungono; fra le visioni si', perche' e' un giro in piu'.
   const rw = st.rewatching;
+  const extrasText = (ongoing) => [
+    ongoing ? `${fmtInt(ongoing)} in corso` : '',
+    st.futureNew ? `${fmtInt(st.futureNew)} da vedere` : '',
+  ].filter(Boolean).join(' e ');
+  const seriesExtras = extrasText(st.ongoingNew);
+  const viewsExtras = extrasText(st.ongoingViews);
+  const seriesSub = seriesExtras
+    ? `${fmtInt(st.seen)} già vist${st.seen === 1 ? 'a' : 'e'}, più ${seriesExtras}`
+    : 'solo quelle già viste';
+  const rewatchText = st.rewatchViews
+    ? `${fmtInt(st.rewatchViews)} rewatch su ${fmtInt(st.rewatchedShows)} serie rivist${st.rewatchedShows === 1 ? 'a' : 'e'}`
+    : 'nessun rewatch';
+  const viewsSub = viewsExtras
+    ? `${fmtInt(st.viewings)} già fatt${st.viewings === 1 ? 'a' : 'e'} (${rewatchText}), più ${viewsExtras}`
+    : st.rewatchViews ? `di cui ${rewatchText}` : rewatchText;
   const kpis = `<div class="stx-kpis">
-    ${statsKpi('Serie viste', fmtInt(st.seen), `su ${fmtInt(st.shows)} in libreria, ${fmtInt(st.watching)} in corso${rw.length ? ` (${fmtInt(rw.length)} già vist${rw.length === 1 ? 'a' : 'e'})` : ''} e ${fmtInt(st.todo)} da vedere`,
+    ${statsKpi('Serie viste', fmtInt(st.seenShown), seriesSub,
       { meter: st.shows ? st.seen / st.shows : 0, meterLabel: `${fmtInt(st.seen)} viste su ${fmtInt(st.shows)}` })}
-    ${statsKpi('Visioni totali', fmtInt(st.viewings), st.rewatchViews ? `di cui ${fmtInt(st.rewatchViews)} rewatch su ${fmtInt(st.rewatchedShows)} serie rivist${st.rewatchedShows === 1 ? 'a' : 'e'}` : 'nessun rewatch',
+    ${statsKpi('Visioni totali', fmtInt(st.viewingsShown), viewsSub,
       { meter: st.viewings ? st.rewatchViews / st.viewings : 0, meterLabel: `Quota di rewatch: ${fmtInt(st.viewings ? (st.rewatchViews / st.viewings) * 100 : 0)}%`, tier: 'stx-meter-gold' })}
     ${statsKpi('Episodi visti', fmtInt(totalEpisodes), st.rewatchEpisodes ? `di cui ${fmtInt(st.rewatchEpisodes)} in rewatch` : 'nessuno in rewatch',
       { meter: totalEpisodes ? st.rewatchEpisodes / totalEpisodes : 0, meterLabel: `Episodi in rewatch: ${fmtInt(totalEpisodes ? (st.rewatchEpisodes / totalEpisodes) * 100 : 0)}%`, tier: 'stx-meter-gold' })}
