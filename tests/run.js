@@ -247,7 +247,7 @@ check('la libreria di partenza e\' versionata (.gitignore)',
   'senza l\'eccezione il file non viene pubblicato e il Reset da ospite non trova nulla');
 check('.gitignore presente', fs.existsSync(path.join(ROOT, '.gitignore')));
 check('package.json presente', fs.existsSync(path.join(ROOT, 'package.json')));
-check('VERSION del service worker incrementata', /const VERSION = 'v34'/.test(sw));
+check('VERSION del service worker incrementata', /const VERSION = 'v35'/.test(sw));
 // [v16] Caricando dall'interfaccia web di GitHub le cartelle si perdono: run.js
 // e index.js erano finiti alla radice e npm test non partiva piu'.
 check('i test stanno in tests/', fs.existsSync(path.join(ROOT, 'tests/run.js')) && !fs.existsSync(path.join(ROOT, 'run.js')));
@@ -630,7 +630,10 @@ group('9g. v23: libreria, font in locale, Vetrina (struttura)');
     /font-family: 'Sora';[^}]*src: url\(fonts\/sora-latin\.woff2\)/.test(css) && /font-family: 'Unbounded';[^}]*src: url\(fonts\/unbounded-latin\.woff2\)/.test(css));
   check('la cookie policy non elenca piu\' Google Fonts e cdnjs',
     !/fonts\.googleapis\.com|cdnjs\.cloudflare\.com/.test(read('cookie.html')));
-  check('nove schede nella Vetrina', (appJs.match(/^  \{ id: '[a-z]+', +label: /gm) || []).length === 9);
+  check('dieci schede nella Vetrina', (appJs.match(/^const VTR_PANELS = \[[\s\S]*?^\];/m)?.[0].match(/^  \{ id: '[a-z]+', +label: /gm) || []).length === 10);
+  check('Videoteca: ogni tema ha i suoi ripiani', fs.readdirSync(path.join(ROOT, 'themes')).filter(f => f.endsWith('.css')).every(f =>
+    ['wall', 'edge', 'board', 'board-dark', 'plate', 'plate-text'].every(k => read(`themes/${f}`).includes(`--shelf-${k}:`))));
+  check('Videoteca: movimento ridotto', /prefers-reduced-motion: reduce\) \{[^@]*\.vtk-solid, \.vtk-fly, \.vtk-cube \{ animation: none !important; transition: none !important/.test(css));
   check('la Vetrina e\' un elenco di schede accessibile',
     /role="tablist" aria-label="Schede della Vetrina"/.test(appJs) && /role="tab" id="vtr-tab-\$\{p\.id\}"/.test(appJs)
     && /role="tabpanel"/.test(appJs) && /e\.key === 'ArrowDown' \|\| e\.key === 'ArrowRight'/.test(appJs));
@@ -1497,7 +1500,7 @@ if (!jsdomOk) {
       Rimossa: { cast: 5, trama: 5, ambientazione: 5, colonna_sonora: 5, coinvolgimento: 5, average: 5 },
     }));
     const HOOK = `\n;window.__v = { data: () => data, watch: () => watchData, ratings: () => ratingsData, showDetailsCache, categoryTypeOf, ensureSchema, markEpisode, markSeason,
-      paceOf, etaLabel, limboOf, orphanEntries, forgetOrphans, viewingDays, rewindOf, openVetrina, buildActionsMenuItems, render, titleInitials, VTR_PANELS };`;
+      paceOf, etaLabel, limboOf, orphanEntries, forgetOrphans, viewingDays, rewindOf, openVetrina, shelfItems, buildActionsMenuItems, render, titleInitials, VTR_PANELS };`;
     try { w6.eval(appJs + HOOK); }
     catch (e) { check('app.js si carica per il test v23', false, e.message); return; }
     await wait(200);
@@ -1569,7 +1572,7 @@ if (!jsdomOk) {
     await wait(30);
     const vm = [...doc.querySelectorAll('.modal-overlay')].pop();
     const tabs = [...(vm?.querySelectorAll('.vtr-tab') || [])];
-    check('Vetrina: nove schede', tabs.length === 9);
+    check('Vetrina: dieci schede', tabs.length === 10);
     const broken = [];
     for (const tab of tabs) {
       tab.click();
@@ -1579,6 +1582,21 @@ if (!jsdomOk) {
     }
     check('Vetrina: ogni scheda si disegna', !broken.length, broken.join(', '));
     tabs[0].click(); await wait(5);
+    const vbox = [...vm.querySelectorAll('.vtk-box')];
+    check('Videoteca: un cofanetto per serie vista o in corso, nessuna da vedere',
+      vbox.length === t.shelfItems().length && vbox.length > 0 && t.shelfItems().every(x => !/da vedere|futuro/i.test(x.cat)));
+    check('...un solo punto di Tab per scaffale', [...vm.querySelectorAll('.vtk-bay')].every(b => b.querySelectorAll('[tabindex="0"]').length === 1));
+    vm.querySelector('[data-order="vote"]').click();
+    check('...per voto: le stesse serie, su altri scaffali', vm.querySelectorAll('.vtk-box').length === vbox.length && vm.querySelector('[data-order="vote"]').getAttribute('aria-pressed') === 'true');
+    const vista = [...vm.querySelectorAll('.vtk-box')].find(b => /^Vista,/.test(b.getAttribute('aria-label')));
+    vista.click(); await wait(5);
+    const view = doc.querySelector('.vtk-view');
+    check('...un tocco estrae il cofanetto: sei facce, voto sul retro',
+      view?.querySelectorAll('.vtk-face').length === 6 && /il tuo voto/.test(view.querySelector('.vtk-back').textContent) && vista.classList.contains('is-out'));
+    doc.dispatchEvent(new w6.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await wait(520);
+    check('...Esc lo rimette a posto e la Vetrina resta aperta', !doc.querySelector('.vtk-view') && !vista.classList.contains('is-out') && doc.body.contains(vm));
+    tabs[1].click(); await wait(5);
     check('Rewind: l\'anno e la serie migliore', /Nel \d{4} hai passato/.test(vm.textContent) && !!vm.querySelector('.vtr-hl-title[data-title="Vista"]'));
     tabs.find(x => x.dataset.panel === 'passport').click(); await wait(5);
     check('Passaporto: un timbro per paese', vm.querySelectorAll('.vtr-stamp').length === 2);

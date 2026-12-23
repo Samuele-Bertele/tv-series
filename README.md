@@ -6,7 +6,7 @@ Libreria e gestore di serie TV. App web statica (PWA), senza build: si apre
 ## Funzioni
 
 - **Riprendi da qui**: le serie in corso con il prossimo episodio e un pulsante per segnarlo visto, la **fine prevista** al tuo ritmo ("la finisci verso il 21 dic") e le **serie ferme** da tre settimane, con due scelte: metterle da parte o tenerle
-- **Vetrina** (v23): nove schede da guardare. Rewind dell'anno (con l'immagine verticale da condividere), calendario delle visioni giorno per giorno, linea del tempo delle serie nella storia della TV, muro delle locandine per colore, costellazione degli attori che ritornano, DNA dei gusti, generi contro il pubblico, passaporto (paesi e lingue), "Indovina la serie" con le locandine sfocate
+- **Vetrina** (v23): dieci schede da guardare. Videoteca 3D (v35: le serie come cofanetti su scaffali, da estrarre e girare), Rewind dell'anno (con l'immagine verticale da condividere), calendario delle visioni giorno per giorno, linea del tempo delle serie nella storia della TV, muro delle locandine per colore, costellazione degli attori che ritornano, DNA dei gusti, generi contro il pubblico, passaporto (paesi e lingue), "Indovina la serie" con le locandine sfocate
 - Categorie riordinabili con drag & drop, vista griglia o lista con filtri e ordinamento
 - Voto per cast, trama, ambientazione, colonna sonora e coinvolgimento, con media e confronto con TMDB
 - **Voto per stagione**: gli stessi cinque assi, stagione per stagione, facoltativi e separati dal voto della serie
@@ -466,6 +466,14 @@ comparsa in `<body>` (`statsTip`) distrutto alla chiusura. Il paese d'origine
 (`origin_country`) entra nei dettagli dalla v23: per le serie scaricate prima
 il Passaporto offre "Completa i paesi", sei richieste TMDB alla volta.
 
+**Videoteca 3D (v35).** `renderShelf` disegna un pulsante per serie, largo in
+base alle stagioni; il ripiano e' uno sfondo CSS che si ripete a ogni riga,
+quindi i dorsi vanno a capo senza calcoli. La copertina di sbieco si crea solo
+al passaggio del mouse o col focus, per non tenere in memoria 150 facce 3D.
+`openBoxSet` e' una modale con un cofanetto a sei facce in CSS: il volo parte
+dal dorso e ci ritorna, `prefers-reduced-motion` lo toglie. Ogni tema definisce
+il materiale dei ripiani con i token `--shelf-*`.
+
 **Avvio e dati aggiornati (v17).** Tre regole, ognuna nata da un caso concreto
 di "il sito ci mette tanto a mostrare gli episodi nuovi":
 
@@ -547,7 +555,7 @@ Nucleo, le frecce da tastiera, il cambio di unita', lo spettro e i generi che
 si aprono sulle serie e l'impronta che mostra la serie in classifica; dalla
 v23 il tipo di categoria scelto, la data delle spunte, ritmo e serie ferme, i
 dati orfani con Annulla, il calendario esatto e stimato, il Rewind e ognuna
-delle nove schede della Vetrina; dalla v24 le serie viste uguali con e senza
+delle dieci schede della Vetrina; dalla v24 le serie viste uguali con e senza
 "Sto guardando", le copie con titoli diversi e stesso ID, i nomi JustWatch
 riconosciuti, i chip che filtrano per categorie, la somma con la ricerca e
 "Mostra tutte". Il service worker viene eseguito in

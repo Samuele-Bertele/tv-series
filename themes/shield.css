@@ -71,6 +71,13 @@
   --modal-art-0: rgba(19, 29, 56, 0);
   --modal-art-1: rgba(19, 29, 56, 0.76);
   --modal-art-2: #131d38;
+  /* Ripiani della Videoteca: metallo spazzolato. */
+  --shelf-wall: #0a1124;
+  --shelf-edge: #8fb4ff;
+  --shelf-board: #33466e;
+  --shelf-board-dark: #17223f;
+  --shelf-plate: #131d38;
+  --shelf-plate-text: #c5cfdc;
 }
 
 @keyframes sh-boot {

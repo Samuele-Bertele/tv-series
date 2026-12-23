@@ -77,6 +77,13 @@
   --modal-art-0: rgba(41, 28, 18, 0);
   --modal-art-1: rgba(41, 28, 18, 0.76);
   --modal-art-2: #291c12;
+  /* Ripiani della Videoteca: mogano del bancone. */
+  --shelf-wall: #1a100a;
+  --shelf-edge: #b07a45;
+  --shelf-board: #5e3a20;
+  --shelf-board-dark: #2f1b0e;
+  --shelf-plate: #291c12;
+  --shelf-plate-text: #f2c230;
 }
 
 @keyframes hm-swing {

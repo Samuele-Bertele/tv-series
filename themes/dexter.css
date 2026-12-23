@@ -83,6 +83,13 @@
   --modal-art-0: rgba(20, 28, 32, 0);
   --modal-art-1: rgba(20, 28, 32, 0.76);
   --modal-art-2: #141c20;
+  /* Ripiani della Videoteca: acciaio da laboratorio. */
+  --shelf-wall: #0a1013;
+  --shelf-edge: #9fb4b8;
+  --shelf-board: #46565b;
+  --shelf-board-dark: #222c30;
+  --shelf-plate: #141c20;
+  --shelf-plate-text: #8fd6d4;
 }
 
 /* nomi con prefisso dx-: i @keyframes non hanno ambito */

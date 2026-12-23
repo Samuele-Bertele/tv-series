@@ -73,6 +73,13 @@
   --modal-art-0: rgba(28, 31, 24, 0);
   --modal-art-1: rgba(28, 31, 24, 0.76);
   --modal-art-2: #1c1f18;
+  /* Ripiani della Videoteca: assi di recupero. */
+  --shelf-wall: #11130f;
+  --shelf-edge: #8c7a55;
+  --shelf-board: #4b3a26;
+  --shelf-board-dark: #241b11;
+  --shelf-plate: #1c1f18;
+  --shelf-plate-text: #cdbd86;
 }
 
 @keyframes wd-nail {
