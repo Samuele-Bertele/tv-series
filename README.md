@@ -11,6 +11,7 @@ Libreria e gestore di serie TV. App web statica (PWA), senza build: si apre
 - Voto per cast, trama, ambientazione, colonna sonora e coinvolgimento, con media e confronto con TMDB
 - **Voto per stagione**: gli stessi cinque assi, stagione per stagione, facoltativi e separati dal voto della serie
 - Scheda dettagli con trailer, cast, trama, stagioni e disponibilità streaming
+- **Serie sbagliata?** (v30): nella scheda e nel menu ⋮ della card, per scegliere a mano la voce TMDB giusta (anche incollandone il link, anche se TMDB la cataloga come film); voti e diario restano
 - Calendario delle prossime uscite
 - **Notifiche personalizzate**, anche ad app chiusa (Android, app installata): episodi in uscita (debutti, ritorni e finali con un testo proprio, "sei in pari" o "ti mancano N episodi"), "L'hai visto?" con il pulsante per segnarlo, nuove stagioni e date di debutto, serie concluse o cancellate, episodi da recuperare, riepilogo della settimana, numero sull'icona dell'app. Si regolano da ⋮ > Notifiche, con anteprima dal vivo sulle tue serie
 - Tempo di visione, diario di visione, avanzamento episodio per episodio con checklist per stagione; dalla v23 ogni spunta ha la sua data
@@ -437,7 +438,7 @@ oppure titolo senza maiuscole) e lo stato si decide guardandole tutte. Vista se
 almeno una copia lo è; se in più sta in "Sto guardando" è in `rewatching` e
 conta anche fra quelle in corso, con gli episodi spuntati come tempo di rewatch.
 Così `viste + (in corso − rewatching) + da vedere = libreria`, e nessun filtro
-può far crescere le serie viste spegnendosi. Dalla v28 i numeri grandi di "Serie
+può far crescere le serie viste spegnendosi. Dalla v31 i numeri grandi di "Serie
 viste" e "Visioni totali" sono `seenShown` e `viewingsShown`, che aggiungono le
 serie in corso e "in futuro" incluse dai filtri; `seen` e `viewings` restano i
 numeri puliti, scritti sotto. La tabella Categorie resta per
@@ -481,6 +482,9 @@ di "il sito ci mette tanto a mostrare gli episodi nuovi":
   "Sto guardando", 24 per quelle in onda, 14 giorni per le finite; sempre se il
   "prossimo episodio" è già uscito), prima le serie in corso e quelle con un
   episodio in calendario. Parte all'avvio, al ritorno in primo piano e ogni ora.
+  Se l'abbinamento salvato (`tmdbId`, o `tmdbMovieId` per le docuserie che TMDB
+  cataloga come film) cambia, `dropMismatchedDetails()` butta la voce vecchia.
+  `tmdbLocked` segna le scelte fatte a mano, che `MATCH_FIXES` non tocca.
   **Ogni dato TMDB entra in cache da `storeDetails()`**, che decide se e'
   cambiato qualcosa di visibile (`detailsVersion`): è quello che fa ridisegnare.
 - **Ridisegni non richiesti dall'utente passano da `scheduleRender()`**

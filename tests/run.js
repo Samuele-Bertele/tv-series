@@ -247,7 +247,7 @@ check('la libreria di partenza e\' versionata (.gitignore)',
   'senza l\'eccezione il file non viene pubblicato e il Reset da ospite non trova nulla');
 check('.gitignore presente', fs.existsSync(path.join(ROOT, '.gitignore')));
 check('package.json presente', fs.existsSync(path.join(ROOT, 'package.json')));
-check('VERSION del service worker incrementata', /const VERSION = 'v28'/.test(sw));
+check('VERSION del service worker incrementata', /const VERSION = 'v31'/.test(sw));
 // [v16] Caricando dall'interfaccia web di GitHub le cartelle si perdono: run.js
 // e index.js erano finiti alla radice e npm test non partiva piu'.
 check('i test stanno in tests/', fs.existsSync(path.join(ROOT, 'tests/run.js')) && !fs.existsSync(path.join(ROOT, 'run.js')));
@@ -1268,7 +1268,7 @@ if (!jsdomOk) {
     chip?.click();
     check('il filtro resta nella stessa modale e cambia stato',
       chip && chip.isConnected && chip.getAttribute('aria-pressed') === 'false');
-    // [v28] I numeri grandi seguono i filtri, sotto resta quello pulito.
+    // [v31] I numeri grandi seguono i filtri, sotto resta quello pulito.
     const kpiSub = (label) => [...(modal?.querySelectorAll('.stx-kpi') || [])]
       .find(k => k.querySelector('.stx-kpi-label')?.textContent === label)?.querySelector('.stx-kpi-sub')?.textContent || '';
     check('senza "Da vedere in futuro" i numeri grandi scendono', kpi('Serie viste') === '3' && kpi('Visioni totali') === '4',
@@ -2241,6 +2241,87 @@ if (!jsdomOk) {
     check('periodicsync: giro avviato (senza libreria, si ferma subito)', out?.skipped === 'empty', JSON.stringify(out));
   };
 
+  // [v30] Serie abbinate male su TMDB: correzioni automatiche, omonimi, scelta a mano.
+  const matchTest = async () => {
+    group('10f. Abbinamenti con TMDB in jsdom (v30)');
+    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+    try {
+      const d = new JSDOM(html, { runScripts: 'outside-only', url: 'https://example.test/' });
+      const win = d.window, doc = win.document;
+      const asked = [];
+      const tv = (id, name, extra = {}) => ({ id, name, original_name: name, overview: `trama ${id}`, poster_path: `/p${id}.jpg`, vote_average: 7,
+        first_air_date: '2021-08-11', number_of_episodes: 9, genres: [], status: 'Ended', networks: [], episode_run_time: [30],
+        seasons: [{ season_number: 1, episode_count: 9 }], credits: { cast: [] }, videos: { results: [] }, ...extra });
+      const movie = { id: 962826, title: 'Il mostro', original_title: 'Il mostro', overview: 'trama film', poster_path: '/m.jpg', vote_average: 7,
+        release_date: '2021-12-09', genres: [], status: 'Released', production_companies: [], runtime: 100, credits: { cast: [] }, videos: { results: [] } };
+      win.firebase = undefined;
+      win.fetch = async (url) => {
+        const u = String(url); asked.push(u);
+        let body = { results: [] };
+        const one = u.match(/\/3\/(tv|movie)\/(\d+)\?/);
+        if (one) body = one[1] === 'movie' ? movie : tv(Number(one[2]), `S${one[2]}`);
+        else if (u.includes('/search/tv')) body = { results: [tv(11, 'Omonima', { vote_count: 2 }), tv(12, 'Omonima', { vote_count: 900 })] };
+        else if (u.includes('/search/movie')) body = { results: [movie] };
+        return { ok: true, json: async () => body, text: async () => JSON.stringify(body) };
+      };
+      win.matchMedia = () => ({ matches: false, addEventListener: () => {} });
+      win.IntersectionObserver = function () { this.observe = () => {}; this.disconnect = () => {}; };
+      win.requestAnimationFrame = (fn) => setTimeout(fn, 0);
+      const mostro = 'Il Mostro Di Firenze: Quel Silenzio Che Non Tace Bugie E Verita';
+      const ls = win.localStorage;
+      ls.setItem('tvtracker:guest:migrated', '1');
+      ls.setItem('tvtracker:guest:data', JSON.stringify([{ name: 'Viste', shows: [
+        { title: 'What If...?', tmdbId: 155386, seasons_count: 1, poster: 'https://image.tmdb.org/t/p/w342/araba.jpg' },
+        { title: 'The Watcher', tmdbId: 9836, seasons_count: 1, poster: 'https://altrove.test/mia.jpg' },
+        { title: 'La Guerra dei Mondi', tmdbId: 2255, tmdbLocked: true, seasons_count: 2, poster: 'https://image.tmdb.org/t/p/w342/1988.jpg' },
+        { title: mostro }, { title: 'Omonima' },
+      ] }]));
+      ls.setItem('tvtracker:guest:ratings', JSON.stringify({ 'La Guerra dei Mondi': { average: 8 } }));
+      ls.setItem('tvtracker-details-cache', JSON.stringify({
+        'What If...?': { ts: Date.now(), data: { v: 2, id: 155386, seasons: [], status: 'Ended', genre_ids: [], platforms: [] } },
+        [mostro]: { ts: Date.now(), data: null },
+      }));
+      win.eval(appJs + `\n;window.__m = { data: () => data, showDetailsCache, openShowDetails, openMatchModal, findBestMatch, parseTmdbLink, notifyShowId, matchKey, ratings: () => ratingsData };`);
+      await wait(900);
+      const t = win.__m;
+      const show = (title) => t.data()[0].shows.find(s => s.title === title);
+      check('What If...? passa alla serie Marvel, con locandina e dettagli nuovi',
+        show('What If...?').tmdbId === 91363 && show('What If...?').poster.endsWith('/p91363.jpg') && t.showDetailsCache.get('What If...?')?.id === 91363, JSON.stringify(show('What If...?')));
+      check('The Watcher corretto, la locandina messa a mano resta',
+        show('The Watcher').tmdbId === 210232 && show('The Watcher').poster === 'https://altrove.test/mia.jpg');
+      check('una scelta fatta a mano non viene mai corretta', show('La Guerra dei Mondi').tmdbId === 2255);
+      check('Il mostro di Firenze: voce di film, mai salvata come id di serie',
+        show(mostro).tmdbMovieId === 962826 && !show(mostro).tmdbId && t.showDetailsCache.get(mostro)?.overview === 'trama film'
+        && t.showDetailsCache.get(mostro).number_of_episodes === 1 && t.notifyShowId(show(mostro)) === null, JSON.stringify(show(mostro)));
+      check('fra omonimi vince la piu\' votata', show('Omonima').tmdbId === 12);
+      check('"What/If" non e\' "What If...?"', t.matchKey('What/If') !== t.matchKey('What If...?'));
+      const calls = asked.length;
+      await wait(500);
+      check('nessuna fetch in ciclo dopo le correzioni', asked.length === calls, `${asked.length - calls} richieste in piu'`);
+
+      await t.openShowDetails(mostro);
+      check('scheda: il link porta alla pagina del film', !!doc.querySelector('.modal-footer a[href="https://www.themoviedb.org/movie/962826"]'));
+      doc.querySelector('#closeDetailsBtn').click();
+
+      await t.openShowDetails('La Guerra dei Mondi');
+      doc.querySelector('#matchDetailsBtn').click();
+      const input = doc.querySelector('#matchQuery');
+      check('"Serie sbagliata?" apre la ricerca col titolo gia\' scritto', input?.value === 'La Guerra dei Mondi');
+      await wait(30);
+      check('serie prima, film sotto la loro etichetta', doc.querySelectorAll('.match-item[data-kind="tv"]').length === 2 && doc.querySelectorAll('.match-item[data-kind="movie"]').length === 1);
+      input.value = 'https://www.themoviedb.org/tv/86374-la-guerre-des-mondes';
+      input.dispatchEvent(new win.Event('input'));
+      await wait(500);
+      doc.querySelector('.match-item').click();
+      await wait(300);
+      const g = show('La Guerra dei Mondi');
+      check('scelta dal link: abbinamento cambiato e bloccato, voto intatto',
+        g.tmdbId === 86374 && g.tmdbLocked === true && g.poster.endsWith('/p86374.jpg') && t.ratings()['La Guerra dei Mondi'].average === 8, JSON.stringify(g));
+      check('...e la scheda si riapre con la trama giusta', /trama 86374/.test(doc.querySelector('.overview')?.textContent || ''));
+      win.close();
+    } catch (e) { check('test degli abbinamenti completato', false, e.stack); }
+  };
+
   // [v25] Temi: applicazione, cambio, ritorno al Noir, pannello, tema
   // automatico nella scheda di una serie, backup.
   const themesTest = async () => {
@@ -2364,11 +2445,11 @@ if (!jsdomOk) {
       .then(notifyStateTest)
       .then(notifyPageTest)
       .then(notifySwTest)
-      .then(themesTest)
+      .then(themesTest).then(matchTest)
       .then(report, (e) => { check('test dinamici completati', false, e.message); report(); });
   }
   return seedBootTest().then(seasonRatingTest).then(searchSectionsTest).then(statsTest).then(v23Test).then(v24Test).then(seedRefreshTest).then(serviceWorkerTest).then(startupTest)
-    .then(notifyEngineTest).then(notifyStateTest).then(notifyPageTest).then(notifySwTest).then(themesTest)
+    .then(notifyEngineTest).then(notifyStateTest).then(notifyPageTest).then(notifySwTest).then(themesTest).then(matchTest)
     .then(report, (e) => { check('test dinamici completati', false, e.message); report(); });
 }
 
