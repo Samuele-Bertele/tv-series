@@ -452,13 +452,12 @@
           "id": "42ac7a6e-9f24-4a92-a0cd-1977b4aa99d1"
         },
         {
-          "tmdbId": 9836,
           "tags": [],
           "addedAt": "2026-09-01T10:52:00.711Z",
           "poster": "https://media.themoviedb.org/t/p/w300_and_h450_face/6RrseODZo2e66XOzC1XMzMuecnf.jpg",
-          "seasons_count": 1,
           "id": "233bf5d1-7a3d-4064-899b-12d7569719b2",
-          "title": "The Watcher"
+          "title": "The Watcher",
+          "tmdbId": 210232
         },
         {
           "title": "Compagni di università",
@@ -541,11 +540,9 @@
         {
           "addedAt": "2026-09-01T10:52:00.712Z",
           "tags": [],
-          "seasons_count": 2,
           "id": "a37c7841-7dea-492b-8c71-f7d6fb4afebc",
-          "tmdbId": 2255,
           "title": "La Guerra dei Mondi",
-          "poster": "https://image.tmdb.org/t/p/w342/aooe8m3ZHey7WKNdmlllRYeinpa.jpg"
+          "tmdbId": 86374
         },
         {
           "seasons_count": 3,
@@ -984,7 +981,8 @@
           "id": "eb597c8a-4781-49e1-ba9f-65b1aa4cfcf4",
           "tags": [],
           "addedAt": "2026-09-01T10:52:00.712Z",
-          "title": "Il Mostro Di Firenze: Quel Silenzio Che Non Tace Bugie E Verita"
+          "title": "Il Mostro Di Firenze: Quel Silenzio Che Non Tace Bugie E Verita",
+          "tmdbMovieId": 962826
         },
         {
           "addedAt": "2026-09-01T10:52:00.712Z",
@@ -1183,13 +1181,11 @@
           "tags": []
         },
         {
-          "tmdbId": 155386,
-          "poster": "https://image.tmdb.org/t/p/w342/lcN1driJZyiRsgvFtI1MVNWf0GJ.jpg",
-          "seasons_count": 1,
           "title": "What If...?",
           "addedAt": "2026-09-01T10:52:00.712Z",
           "tags": [],
-          "id": "13a1aac2-6d6c-4f90-96a8-a7111fa4b077"
+          "id": "13a1aac2-6d6c-4f90-96a8-a7111fa4b077",
+          "tmdbId": 91363
         },
         {
           "tmdbId": 232125,
