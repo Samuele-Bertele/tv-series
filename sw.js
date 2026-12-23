@@ -1,6 +1,11 @@
 // TVTRACKER — service worker
 // Va posizionato nella stessa cartella di index.html (la registrazione usa './sw.js')
 //
+// [v36] Ingresso senza account con tre scelte: creare un account, guardare le
+// serie di Samuele (sola lettura), continuare come ospite con una lista propria
+// che parte vuota. Chi da ospite aveva gia' modificato qualcosa ritrova la sua
+// lista. Cambiati app.js, styles.css, index.html.
+//
 // [v35] Videoteca 3D, prima scheda della Vetrina: le serie viste e in corso
 // come cofanetti su scaffali, larghi quanto le loro stagioni, in ordine di
 // categoria, voto o colore. Un tocco ne estrae uno: gira col dito, dietro ha i
@@ -222,7 +227,7 @@
 // Ora l'HTML resta network-first (deve poter cambiare subito), mentre
 // styles.css e app.js passano dal ramo cache-first: si scaricano una volta sola
 // e cambiano solo quando cambia VERSION.
-const VERSION = 'v35';
+const VERSION = 'v36';
 const CACHE = `tvtracker-${VERSION}`;
 // [v25] Fogli e immagini dei temi in una cache a parte: si riempie solo con il
 // tema che si usa davvero (niente precache di tutti i temi) e non cresce oltre
@@ -261,7 +266,7 @@ const isHtml = (req) =>
   (req.headers.get('accept') || '').includes('text/html');
 
 // Le librerie di partenza: default-data.json (categorie vuote) e
-// Samuele-data.json (la libreria dell'ospite). Devono arrivare dalla rete, cosi'
+// Samuele-data.json (le serie di Samuele). Devono arrivare dalla rete, cosi'
 // una modifica al file si vede subito, ma vanno tenute in cache: senza, il Reset
 // offline non avrebbe niente da cui ripartire.
 const isDataFile = (url) => /\/data\/[^/]+\.json$/.test(url.pathname);

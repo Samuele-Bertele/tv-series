@@ -159,7 +159,7 @@ const normalizeStoredData = async () => {
   // scomparto di un account. Una libreria locale "normalizzata" sarebbe
   // risultata piu' recente di quella sul cloud, scartandone lo snapshot.
   if (schemaChanged) saveDerivedData();
-  if (repaired) { saveRatings(); saveWatchData(); }
+  if (repaired && !isCreatorView()) { saveRatings(); saveWatchData(); }
 };
 
 
@@ -186,8 +186,17 @@ let currentUser = null;
 // Ora ogni identita' ha il suo scomparto: 'guest' finche' non si accede, l'uid
 // dopo. Cambiare identita' vuol dire cambiare scomparto e ripartire da un
 // timestamp azzerato, non ereditare quello di prima.
+//
+// [v36] Senza account gli scomparti sono due, e si sceglie all'ingresso:
+//   'guest'    la lista di chi sta usando questo browser. Parte vuota.
+//   'creator'  le serie di Samuele (data/Samuele-data.json), in sola lettura.
+// Prima erano la stessa cosa: l'ospite riceveva una copia modificabile della
+// libreria di Samuele, e la sua lista ci finiva mescolata dentro.
 const GUEST_SCOPE = 'guest';
+const CREATOR_SCOPE = 'creator';
 let storeScope = GUEST_SCOPE;
+const isLocalScope = (scope) => scope === GUEST_SCOPE || scope === CREATOR_SCOPE;
+const isCreatorView = () => storeScope === CREATOR_SCOPE;
 let scopeInitialised = false;
 
 const scopedKey = (name, scope = storeScope) => `tvtracker:${scope}:${name}`;
@@ -405,6 +414,8 @@ const updateSyncStatus = (state) => {
     connecting: ['<i class="fas fa-circle-notch fa-spin"></i>', 'Connessione...'],
     error: ['<i class="fas fa-triangle-exclamation"></i>', 'Errore sync'],
   };
+  // [v36] Le serie di Samuele non sono "dati di questo dispositivo".
+  if (!currentUser && isCreatorView()) labels.local = ['<i class="fas fa-eye"></i>', 'Sola lettura'];
   const [icon, text] = labels[state] || labels.local;
   el.innerHTML = `${icon}<span>${text}</span>`;
 };
@@ -455,10 +466,28 @@ const accountKnownLocally = (uid) => {
 const initialScope = () => {
   try {
     const last = localStorage.getItem(LAST_SCOPE_KEY);
-    if (last && last !== GUEST_SCOPE && localStorage.getItem(scopedKey('data', last)) !== null && accountKnownLocally(last)) return last;
+    if (last && !isLocalScope(last) && localStorage.getItem(scopedKey('data', last)) !== null && accountKnownLocally(last)) return last;
   } catch (e) {}
-  return GUEST_SCOPE;
+  return localScope();
 };
+
+// [v36] Cosa ha scelto chi non ha un account: 'guest', 'creator' o niente.
+const LOCAL_CHOICE_KEY = 'tvtracker-local-choice';
+const localChoice = () => {
+  try { const v = localStorage.getItem(LOCAL_CHOICE_KEY); return isLocalScope(v) ? v : null; }
+  catch (e) { return null; }
+};
+const saveLocalChoice = (scope) => {
+  try { if (scope) localStorage.setItem(LOCAL_CHOICE_KEY, scope); else localStorage.removeItem(LOCAL_CHOICE_KEY); }
+  catch (e) {}
+};
+const guestShowCount = () => {
+  try { return countShows(JSON.parse(localStorage.getItem(scopedKey('data', GUEST_SCOPE)) || '[]')); }
+  catch (e) { return 0; }
+};
+// Finche' non si e' scelto: la propria lista se c'e' gia', altrimenti le serie
+// di Samuele, che fanno da sfondo alla schermata d'ingresso.
+const localScope = () => localChoice() || (guestShowCount() ? GUEST_SCOPE : CREATOR_SCOPE);
 
 // Passa allo scomparto di un'identita': carica i suoi dati locali e AZZERA il
 // timestamp di riferimento. Senza l'azzeramento, il timestamp dell'identita'
@@ -594,7 +623,7 @@ const authErrorMessage = (e) => {
   return `Accesso non riuscito: ${e?.message || e}`;
 };
 
-// Due stati e due soli: "Ospite" (dati solo su questo dispositivo) e il nome
+// "Ospite" (dati solo su questo dispositivo), "Serie di Samuele" e il nome
 // dell'account (dati sincronizzati). Prima le etichette erano tre — "Ospite",
 // "Ospite salvato", "Non collegato" — e nessuna diceva dove finissero i dati.
 const updateAccountUi = () => {
@@ -602,12 +631,32 @@ const updateAccountUi = () => {
   if (label) {
     label.textContent = currentUser
       ? (currentUser.isAnonymous ? 'Account anonimo' : (currentUser.displayName || currentUser.email || 'Il mio account'))
-      : 'Ospite';
+      : (isCreatorView() ? 'Serie di Samuele' : 'Ospite');
   }
   const guest = document.getElementById('authGuest');
   const user  = document.getElementById('authUser');
   if (guest) guest.hidden = !!currentUser;
   if (user)  user.hidden  = !currentUser;
+
+  // [v36] Senza account: quale delle due librerie si sta guardando, e il
+  // passaggio all'altra.
+  const viewing = !currentUser && isCreatorView();
+  document.body.classList.toggle('creator-view', viewing);
+  const bar = document.getElementById('creatorBar');
+  if (bar) bar.hidden = !viewing;
+  const switchBtn = document.getElementById('authSwitchBtn');
+  if (switchBtn) {
+    switchBtn.hidden = !!currentUser;
+    switchBtn.innerHTML = viewing
+      ? '<i class="fas fa-hard-drive btn-icon" aria-hidden="true"></i> Vai alla mia lista da ospite'
+      : '<i class="fas fa-tv btn-icon" aria-hidden="true"></i> Guarda le serie di Samuele';
+  }
+  const stateTitle = document.getElementById('authGuestTitle');
+  const stateText = document.getElementById('authGuestText');
+  if (stateTitle) stateTitle.textContent = viewing ? 'Stai guardando le serie di Samuele' : 'Stai usando l\'app come ospite';
+  if (stateText) stateText.textContent = viewing
+    ? 'Sono in sola lettura. Per segnare episodi e voti serve una lista tua: da ospite o con un account.'
+    : 'La tua lista e\' salvata solo in questo browser. Non viene sincronizzata e non e\' visibile da altri dispositivi.';
 
   const who = document.getElementById('authUserWho');
   if (who && currentUser) {
@@ -652,7 +701,11 @@ const initFirebase = () => {
       stopFirestoreListeners();
       updateAccountUi();
 
-      const nextScope = user ? user.uid : GUEST_SCOPE;
+      try { sessionStorage.removeItem(AUTH_REDIRECT_KEY); } catch (e) {}
+      // [v36] Uscita da un account: si torna alla schermata d'ingresso.
+      if (!user && !isLocalScope(previousScope)) saveLocalChoice(null);
+      if (user) closeWelcome();
+      const nextScope = user ? user.uid : localScope();
       // Il cambio di scomparto va fatto SEMPRE prima di toccare i riferimenti ai
       // documenti e i listener: e' quello che azzera il timestamp e carica i dati
       // giusti. Al primo giro previousScope e nextScope coincidono se l'avvio ha
@@ -665,13 +718,10 @@ const initFirebase = () => {
         scopeChanged = true;
       }
       rememberScope(nextScope);
-      // Uscita da un account su un browser in cui l'ospite non era mai stato
-      // riempito (dalla v17 l'avvio apre direttamente lo scomparto dell'account):
-      // l'ospite riparte dalla sua libreria come al primo avvio, non da vuoto.
-      if (!user && scopeChanged && !data.length) {
-        await initData();
-        if (pendingSeedId) { markSeedApplied(pendingSeedId); pendingSeedId = null; }
-      }
+      // Uscita da un account su un browser in cui lo scomparto locale non era
+      // mai stato riempito: riparte come al primo avvio, non da vuoto.
+      if (!user && scopeChanged && !data.length) await initData();
+      updateAccountUi();   // adesso lo scomparto e' quello giusto
 
       let isNewAccount = false;
       if (user) {
@@ -715,6 +765,7 @@ const initFirebase = () => {
       if (scopeChanged || isNewAccount) render();
       // Un'altra libreria puo' avere dettagli vecchi diversi da quella di prima.
       if (scopeChanged) refreshStaleDetails({ force: true }).catch(() => {});
+      if (!user) openWelcome();
     });
 
   } catch (e) {
@@ -724,28 +775,135 @@ const initFirebase = () => {
   }
 };
 
-// [RIMOSSO] "Vedi lista pubblica" sostituiva a schermo la libreria con un elenco
-// preconfezionato senza salvarlo: una terza identita' apparente, oltre a ospite
-// e account, che rendeva impossibile capire di chi fossero i dati a video. Con
-// due soli stati — ospite locale e account sincronizzato — la domanda non si
-// pone piu'. La collezione /public non e' piu' letta da nessuna parte.
+// ==================== [v36] INGRESSO SENZA ACCOUNT ====================
+// Chi entra senza account sceglie: creare un account, guardare le serie di
+// Samuele, usare l'app da ospite con una lista propria. La scelta si ricorda;
+// si cambia dal pannello Account o dalla barra sopra la libreria, e si
+// ripresenta quando si esce da un account.
+//
+// Una vecchia voce "Vedi lista pubblica" era stata tolta perche' non si capiva
+// di chi fossero i dati a video. Qui le serie di Samuele stanno in uno scomparto
+// loro, una barra dice sempre di chi sono, e non si possono modificare.
+const AUTH_REDIRECT_KEY = 'tvtracker-auth-redirect';
+// Risolta quando i pulsanti del pannello Account sono collegati.
+let markAuthReady = () => {};
+const authReady = new Promise((resolve) => { markAuthReady = resolve; });
+
+const openAuthModal = () => {
+  updateAccountUi();
+  const modal = document.getElementById('authModal');
+  if (modal) modal.style.display = 'flex';
+};
+
+const switchLocalLibrary = async (scope) => {
+  saveLocalChoice(scope);
+  closeWelcome();
+  if (currentUser || scope === storeScope) return;
+  applyScope(scope);
+  rememberScope(scope);
+  selectedShows.clear();
+  bulkMode = false;
+  compareSelection = [];
+  syncCompareUi();
+  recsCache = null;
+  updateAccountUi();
+  updateSyncStatus('local');
+  await initData();
+  if (storeScope !== scope) return;   // nel frattempo si e' fatto l'accesso
+  await render();
+  window.scrollTo({ top: 0 });
+  refreshCreatorLibrary().then((changed) => { if (changed) render(); }).catch(() => {});
+  refreshStaleDetails({ force: true }).catch(() => {});
+  requestNotifyCheck();
+};
+
+const guestChoiceText = () => {
+  const n = guestShowCount();
+  if (!n) return 'Crei la tua lista da zero. Resta solo su questo dispositivo.';
+  return n === 1 ? 'Ritrovi la serie salvata su questo dispositivo.' : `Ritrovi le ${n} serie salvate su questo dispositivo.`;
+};
+const entryButtonHtml = (id, icon, title, text, main = false) =>
+  `<button type="button" class="entry-choice${main ? ' entry-choice-main' : ''}" id="${id}"><i class="fas ${icon} entry-choice-icon" aria-hidden="true"></i><span class="entry-choice-text"><strong>${title}</strong><span>${escapeHtml(text)}</span></span><i class="fas fa-chevron-right" aria-hidden="true"></i></button>`;
+
+const closeWelcome = () => { document.querySelector('.welcome-modal')?.remove(); };
+
+const wireAccountChoice = (button, modal) => {
+  button.onclick = async () => {
+    button.disabled = true;
+    // Di solito e' gia' pronto; su una rete lenta la rotellina dice che arriva.
+    button.querySelector('.entry-choice-icon').className = 'fas fa-circle-notch fa-spin entry-choice-icon';
+    await authReady;
+    if (!modal.isConnected) return;   // chiusa mentre Firebase arrivava
+    modal.remove();
+    openAuthModal();
+  };
+};
+
+const openWelcome = () => {
+  if (currentUser || localChoice() || document.querySelector('.welcome-modal')) return;
+  if (document.getElementById('authModal')?.style.display === 'flex') return;
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay welcome-modal';
+  modal.innerHTML = `<div class="modal-content edit-modal"><div class="modal-header"><h2>Come vuoi entrare?</h2></div><div class="entry-choices">
+    ${entryButtonHtml('welcomeAccount', 'fa-user-plus', 'Crea un account', 'La tua lista su tutti i tuoi dispositivi. Se ne hai già uno, accedi da qui.', true)}
+    ${entryButtonHtml('welcomeCreator', 'fa-tv', 'Guarda le serie di Samuele', 'La libreria di chi ha creato il sito, con voti e diario.')}
+    ${entryButtonHtml('welcomeGuest', 'fa-hard-drive', 'Continua come ospite', guestChoiceText())}
+    <p class="auth-fineprint">Puoi cambiare quando vuoi dal pulsante Account in alto.</p>
+  </div></div>`;
+  mountModal(modal);
+  wireAccountChoice(modal.querySelector('#welcomeAccount'), modal);
+  modal.querySelector('#welcomeCreator').onclick = () => switchLocalLibrary(CREATOR_SCOPE);
+  modal.querySelector('#welcomeGuest').onclick = () => switchLocalLibrary(GUEST_SCOPE);
+};
+
+// Le serie di Samuele non si modificano. Tutte le modifiche passano da saveData,
+// saveRatings o saveWatchData: li' si torna alla copia salvata e si propone una
+// lista propria, invece di ripetere il controllo in ogni pulsante.
+const rejectCreatorEdit = () => {
+  const read = (name, fallback) => {
+    try { return JSON.parse(localStorage.getItem(scopedKey(name))) ?? fallback; } catch (e) { return fallback; }
+  };
+  data = read('data', []);
+  ratingsData = read('ratings', {});
+  watchData = read('watchdata', {});
+  scheduleRender(0);
+  if (document.querySelector('.readonly-modal')) return;
+  document.querySelectorAll('.modal-overlay:not(#authModal):not(#compareModal)').forEach((m) => {
+    if (typeof m.__dismiss === 'function') m.__dismiss(); else m.remove();
+  });
+  clearToast();
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay readonly-modal';
+  modal.innerHTML = `<div class="modal-content edit-modal"><div class="modal-header"><h2>Queste serie sono di Samuele</h2><button class="modal-close" aria-label="Chiudi">&times;</button></div><div class="entry-choices">
+    <p class="auth-note">Puoi guardarle, non modificarle. Per aggiungere serie, voti ed episodi usa una lista tua.</p>
+    ${entryButtonHtml('readonlyAccount', 'fa-user-plus', 'Crea un account', 'La tua lista su tutti i tuoi dispositivi.', true)}
+    ${entryButtonHtml('readonlyGuest', 'fa-hard-drive', 'Continua come ospite', guestChoiceText())}
+  </div></div>`;
+  mountModal(modal);
+  wireAccountChoice(modal.querySelector('#readonlyAccount'), modal);
+  modal.querySelector('#readonlyGuest').onclick = () => { modal.remove(); switchLocalLibrary(GUEST_SCOPE); };
+  modal.querySelector('.modal-close').onclick = () => modal.remove();
+  modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+};
 
 const setupAuth = () => {
   const modal = document.getElementById('authModal');
   const btn = document.getElementById('accountBtn');
   if (!modal || !btn) return;
   const close = () => { modal.style.display = 'none'; };
+  // Chiusa senza accedere: se non si era ancora scelto, si torna alla scelta.
+  const dismiss = () => { close(); openWelcome(); };
 
-  btn.onclick = () => {
-    updateAccountUi();
-    modal.style.display = 'flex';
-  };
+  btn.onclick = openAuthModal;
   const closeBtn = document.getElementById('authClose');
-  if (closeBtn) closeBtn.onclick = close;
-  modal.onclick = (e) => { if (e.target === modal) close(); };
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && modal.style.display === 'flex') close();
-  });
+  if (closeBtn) closeBtn.onclick = dismiss;
+  modal.onclick = (e) => { if (e.target === modal) dismiss(); };
+  modal.__dismiss = dismiss;   // Esc
+  const switchBtn = document.getElementById('authSwitchBtn');
+  if (switchBtn) switchBtn.onclick = () => { close(); switchLocalLibrary(isCreatorView() ? GUEST_SCOPE : CREATOR_SCOPE); };
+  const barAccount = document.getElementById('creatorBarAccount');
+  if (barAccount) barAccount.onclick = openAuthModal;
+  markAuthReady();
 
   // Se Firebase non e' configurato i pulsanti non devono restare li' a fingere.
   if (!firestoreDb) {
@@ -805,6 +963,8 @@ const setupAuth = () => {
       await firebase.auth().signInWithPopup(provider);
     } catch (e) {
       if (e?.code === 'auth/popup-blocked' || e?.code === POPUP_UNSUPPORTED) {
+        // Al rientro la schermata d'ingresso aspetta l'esito dell'accesso.
+        try { sessionStorage.setItem(AUTH_REDIRECT_KEY, '1'); } catch (err) {}
         await firebase.auth().signInWithRedirect(provider);
         return;
       }
@@ -816,7 +976,7 @@ const setupAuth = () => {
   if (logoutBtn) logoutBtn.onclick = async () => {
     if (currentUser?.isAnonymous && !await confirmDialog({
       title: 'Esci dall\'account ospite',
-      message: 'Questo profilo e\' anonimo: uscendo non c\'e\' modo di rientrarci e la copia nel cloud diventa irraggiungibile.\n\nTornerai a vedere la libreria locale di questo dispositivo, che e\' un\'altra cosa.',
+      message: 'Questo profilo e\' anonimo: uscendo non c\'e\' modo di rientrarci e la copia nel cloud diventa irraggiungibile.\n\nLa lista da ospite di questo dispositivo e\' un\'altra cosa e resta dov\'e\'.',
       confirmLabel: 'Esci lo stesso', danger: true,
     })) return;
     close();
@@ -831,7 +991,7 @@ const setupAuth = () => {
     if (!currentUser) return;
     if (!await confirmDialog({
       title: 'Elimina l\'account e i dati nel cloud',
-      message: 'Vengono cancellati i documenti di questo account su Firestore (elenco, voti, diario, tema) e l\'account stesso.\n\nLa copia locale di questo dispositivo NON viene toccata: dopo l\'eliminazione tornerai a vederla come ospite.\n\nL\'operazione non e\' reversibile.',
+      message: 'Vengono cancellati i documenti di questo account su Firestore (elenco, voti, diario, tema) e l\'account stesso.\n\nLa copia locale di questo dispositivo NON viene toccata: dopo l\'eliminazione la ritrovi usando l\'app come ospite.\n\nL\'operazione non e\' reversibile.',
       confirmLabel: 'Elimina definitivamente', danger: true,
     })) return;
     close();
@@ -847,7 +1007,7 @@ const setupAuth = () => {
         prefsDocRef?.delete().catch(() => {}),
       ].filter(Boolean));
       await currentUser.delete();
-      showToast('Account eliminato. Stai vedendo la libreria locale di questo dispositivo.', 'success');
+      showToast('Account eliminato.', 'success');
     } catch (e) {
       console.error('Eliminazione account:', e);
       if (e?.code === 'auth/requires-recent-login') {
@@ -1131,6 +1291,7 @@ const saveRatingsLocal = () => {
 };
 
 const saveRatings = async () => {
+  if (isCreatorView()) { rejectCreatorEdit(); return; }
   // Il timestamp si alza solo quando la modifica nasce QUI: se stiamo applicando
   // uno snapshot remoto, alzarlo farebbe ignorare gli aggiornamenti successivi
   // dell'altro dispositivo.
@@ -1170,6 +1331,7 @@ const pushLocalWatchData = () => {
 };
 
 const saveWatchData = async () => {
+  if (isCreatorView()) { rejectCreatorEdit(); return true; }
   if (!applyingRemoteWatchData) watchTimestamp = Date.now();
   saveWatchDataLocal();
   if (applyingRemoteWatchData || !firebaseEnabled || !watchDataDocRef) return true;
@@ -1689,6 +1851,9 @@ const clearToast = (runExpire = true) => {
 };
 
 const showToast = (msg, type = 'error') => {
+  // [v36] La modifica e' appena stata rifiutata: chi l'ha chiesta non deve
+  // annunciare "Aggiunta" sotto l'avviso che dice il contrario.
+  if (document.querySelector('.readonly-modal')) return;
   clearToast();
   const icon = type === 'success' ? 'fa-check-circle' : 'fa-exclamation-triangle';
   document.getElementById('errorContainer').innerHTML =
@@ -1703,6 +1868,7 @@ const showError = (msg) => showToast(msg, 'error');
 // il dialogo lo conferma per riflesso.
 const UNDO_MS = 8000;
 const showActionToast = (msg, actionLabel, onAction, { onExpire = null, ms = UNDO_MS } = {}) => {
+  if (document.querySelector('.readonly-modal')) return;
   clearToast();
   const container = document.getElementById('errorContainer');
   container.innerHTML = `<div class="error-message undo" role="alert">
@@ -1798,11 +1964,14 @@ const confirmDialog = ({ title, message, confirmLabel = 'Conferma', danger = fal
 // risolvere la Promise invece di essere solo rimosse dal DOM.
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  const modals = document.querySelectorAll('.modal-overlay');
+  // [v36] Account e confronto stanno sempre nel DOM, nascoste: contavano come
+  // aperte, e un Esc a vuoto toglieva dalla pagina la modale del confronto.
+  const modals = [...document.querySelectorAll('.modal-overlay')].filter(m => m.style.display !== 'none');
   if (!modals.length) return;
   const top = modals[modals.length - 1];
   if (typeof top.__dismiss === 'function') top.__dismiss();
-  else top.remove();
+  else if (top.id === 'compareModal') top.style.display = 'none';
+  else if (!top.classList.contains('welcome-modal')) top.remove();   // li' si sceglie
 });
 
 // ==================== MENU FLOTTANTE (⋮) ====================
@@ -1984,6 +2153,7 @@ const openFloatingMenu = (btn, items, { align = 'end' } = {}) => {
 
 // ==================== PERSIST ====================
 const saveData = async () => {
+  if (isCreatorView()) { rejectCreatorEdit(); return true; }
   localDataTimestamp = Date.now();
   localStorage.setItem(scopedKey('data-ts'), String(localDataTimestamp));
   localStorage.setItem(scopedKey('data'), JSON.stringify(data));
@@ -2011,15 +2181,11 @@ const saveDerivedData = () => {
 //                            account: nessuno deve ritrovarsi in casa la lista
 //                            di qualcun altro (era il bug corretto in v9).
 //   data/Samuele-data.json   La libreria personale del proprietario, nel formato
-//                            dei backup v2. Vale SOLO per lo scomparto 'guest',
-//                            che e' questo browser e basta: li' "riparti da capo"
-//                            vuol dire tornare a questa lista, non al vuoto.
-//
-// La scelta dipende SEMPRE dallo scomparto attivo (storeScope), mai da chi
-// chiama: e' l'unica regola che impedisce alla libreria dell'ospite di finire
-// dentro l'account di qualcun altro.
+//                            dei backup v2. Dalla v36 riempie SOLO lo scomparto
+//                            'creator', in sola lettura: ne' l'ospite ne' un
+//                            account la ricevono in casa.
 const DEFAULT_DATA_URL = './data/default-data.json';
-const GUEST_SEED_URL   = './data/Samuele-data.json';
+const CREATOR_DATA_URL = './data/Samuele-data.json';
 
 // Accetta entrambi i formati grazie a normalizeImport: l'array nudo di categorie
 // (default-data.json) e l'oggetto backup con voti e diario (Samuele-data.json).
@@ -2041,68 +2207,9 @@ const loadEmptyLibrary = async () => {
   }
 };
 
-// Se il file non c'e' (fork del progetto, deploy senza la cartella data, prima
-// visita offline) si ripiega sulle categorie vuote: meglio partire spogli che
-// non partire affatto.
-// { fallback: false } serve al controllo della vetrina (refreshGuestSeedIfPristine):
-// li' un file irraggiungibile vuol dire "non cambiare nulla", non "svuota".
-const loadGuestSeed = async ({ fallback = true } = {}) => {
-  try {
-    return await fetchLibraryFile(GUEST_SEED_URL);
-  } catch(err) {
-    if (!fallback) throw err;
-    console.warn('Libreria iniziale non disponibile, uso le categorie vuote:', err);
-    return { cats: await loadEmptyLibrary(), ratings: null, watch: null };
-  }
-};
-
-// Voti e diario del file di partenza vengono AGGIUNTI, mai sovrascritti: quello
-// che c'e' gia' in questo browser vince sempre. Dalla v16 Samuele-data.json e'
-// un backup completo, voti e diario compresi: e' la vetrina pubblica.
-const mergeSeedSideStores = ({ ratings, watch }) => {
-  const fill = (target, source) => {
-    let touched = false;
-    if (!source) return touched;
-    for (const [key, value] of Object.entries(source)) {
-      if (target[key] === undefined) { target[key] = value; touched = true; }
-    }
-    return touched;
-  };
-  if (fill(ratingsData, ratings)) saveRatings();
-  if (fill(watchData, watch)) saveWatchData();
-};
-
-// Ospite: si riparte dalla libreria personale. Account: si riparte vuoti.
-// Stessa regola del Reset, applicata al primo avvio di uno scomparto.
-const loadStartingLibrary = async () => {
-  if (storeScope !== GUEST_SCOPE) return await loadEmptyLibrary();
-  const seed = await loadGuestSeed();
-  mergeSeedSideStores(seed);
-  // Solo se il file c'era davvero: il ripiego sulle categorie vuote non e' la
-  // vetrina e non va timbrato come tale.
-  if (seed.ratings !== null || seed.watch !== null || seed.cats.some(c => c.shows.length)) {
-    pendingSeedId = seedIdOf(seed);
-  }
-  return seed.cats;
-};
-
-// ==================== [v16] VETRINA DELL'OSPITE SEMPRE AGGIORNATA ====================
-// Chi apriva il sito una volta restava per sempre con la copia di quel giorno:
-// initData legge prima localStorage, e Samuele-data.json non veniva piu'
-// riscaricato. Ogni aggiornamento della libreria sul repo arrivava solo a chi
-// non era mai passato.
-//
-// Ora, quando lo scomparto ospite viene riempito dal file, si salva un timbro:
-// l'impronta del file e l'impronta del contenuto subito dopo. A ogni avvio, se
-// il contenuto e' ancora identico a quel momento (l'ospite non ha toccato
-// nulla) e il file sul sito e' cambiato, si passa alla versione nuova.
-// Se invece l'ospite ha modificato anche solo un voto, la sua copia vince e
-// non viene mai sovrascritta: il Reset resta il modo esplicito di tornare
-// alla vetrina.
-//
-// Riguarda SOLO lo scomparto 'guest'. Gli account non leggono mai questo file.
-let pendingSeedId = null;
-
+// ==================== [v36] LE SERIE DI SAMUELE ====================
+// Lo scomparto 'creator' e' una copia locale del file, per aprirsi subito e
+// anche offline. Si scrive solo da qui: saveData e gli altri la rifiutano.
 const stableStringify = (v) => {
   if (Array.isArray(v)) return `[${v.map(stableStringify).join(',')}]`;
   if (v && typeof v === 'object') {
@@ -2121,42 +2228,53 @@ const hashString = (str) => {
 
 const seedIdOf = (seed) => hashString(stableStringify({ cats: seed.cats, ratings: seed.ratings, watch: seed.watch }));
 
-// Solo cio' che l'utente puo' cambiare: categorie, titoli, visioni, tag, voti,
-// diario. id, addedAt, tmdbId, poster e seasons_count li riempie l'app da sola
-// e non devono far credere che l'ospite abbia modificato qualcosa.
-const guestContentHash = () => hashString(stableStringify({
-  lib: data.map(c => [c.name, c.shows.map(s => [s.title, s.progress ?? null, (s.tags || []).join('|'),
-    // Solo se scelto a mano: cosi' le impronte gia' salvate restano valide.
-    ...(s.tmdbLocked ? [s.tmdbId || `movie:${s.tmdbMovieId}`] : [])])]),
-  ratings: ratingsData,
-  watch: watchData,
-}));
-
-const markSeedApplied = (seedId) => {
-  if (storeScope !== GUEST_SCOPE || !seedId) return;
-  try { localStorage.setItem(scopedKey('seed'), JSON.stringify({ seed: seedId, hash: guestContentHash() })); }
-  catch (e) { console.warn('Timbro della libreria iniziale non salvato:', e); }
-};
-
-const refreshGuestSeedIfPristine = async () => {
-  if (storeScope !== GUEST_SCOPE || !navigator.onLine) return false;
-  let stamp = null;
-  try { stamp = JSON.parse(localStorage.getItem(scopedKey('seed')) || 'null'); } catch (e) {}
-  if (!stamp?.seed || !stamp?.hash) return false;       // copia di prima della v16: non si sa, non si tocca
-  if (guestContentHash() !== stamp.hash) return false;  // l'ospite ha modificato qualcosa
-  let seed;
-  try { seed = await loadGuestSeed({ fallback: false }); } catch (e) { return false; }
+// Scarica il file e, se e' cambiato rispetto alla copia locale, la sostituisce.
+// Ritorna true se c'e' qualcosa di nuovo da disegnare.
+let creatorFresh = false;   // una volta per visita basta
+const refreshCreatorLibrary = async () => {
+  if (!isCreatorView() || (creatorFresh && data.length)) return false;
+  const seed = await fetchLibraryFile(CREATOR_DATA_URL);
   const seedId = seedIdOf(seed);
-  if (seedId === stamp.seed) return false;
-  // Durante la fetch si puo' aver fatto l'accesso o toccato qualcosa.
-  if (storeScope !== GUEST_SCOPE || guestContentHash() !== stamp.hash) return false;
+  // Durante la fetch si puo' aver fatto l'accesso o cambiato lista.
+  if (!isCreatorView()) return false;
+  creatorFresh = true;
+  if (data.length && localStorage.getItem(scopedKey('seed')) === seedId) return false;
   data = seed.cats;
   ratingsData = seed.ratings || {};
   watchData = seed.watch || {};
   ensureSchema();
-  saveData(); saveRatings(); saveWatchData();
-  markSeedApplied(seedId);
+  try {
+    localStorage.setItem(scopedKey('data'), JSON.stringify(data));
+    localStorage.setItem(scopedKey('ratings'), JSON.stringify(ratingsData));
+    localStorage.setItem(scopedKey('watchdata'), JSON.stringify(watchData));
+    localStorage.setItem(scopedKey('seed'), seedId);
+  } catch (e) { console.warn('Copia locale delle serie di Samuele non salvata:', e); }
   return true;
+};
+
+// Prima della v36 lo scomparto ospite nasceva come copia delle serie di Samuele,
+// con un timbro { seed, hash }: l'impronta del contenuto appena copiato. Se il
+// contenuto e' ancora quello, l'ospite non ha aggiunto nulla di suo e la copia
+// si toglie (il tema scelto resta). Se e' cambiato anche solo un voto, o se il
+// timbro manca (copie di prima della v16), e' la sua lista e non si tocca.
+const releaseUntouchedGuestCopy = () => {
+  const read = (name) => JSON.parse(localStorage.getItem(scopedKey(name, GUEST_SCOPE)) || 'null');
+  try {
+    const stamp = read('seed');
+    if (!stamp) return;
+    const hash = hashString(stableStringify({
+      lib: (read('data') || []).map(c => [c.name, c.shows.map(s => [s.title, s.progress ?? null, (s.tags || []).join('|'),
+        ...(s.tmdbLocked ? [s.tmdbId || `movie:${s.tmdbMovieId}`] : [])])]),
+      ratings: read('ratings') || {},
+      watch: read('watchdata') || {},
+    }));
+    if (hash === stamp.hash) {
+      for (const name of ['data', 'data-ts', 'ratings', 'ratings-ts', 'watchdata', 'watchdata-ts']) {
+        localStorage.removeItem(scopedKey(name, GUEST_SCOPE));
+      }
+    }
+    localStorage.removeItem(scopedKey('seed', GUEST_SCOPE));
+  } catch (e) { console.warn('Lista da ospite non controllata:', e); }
 };
 
 const initData = async () => {
@@ -2164,11 +2282,21 @@ const initData = async () => {
   if (saved) {
     try { data = JSON.parse(saved); if (Array.isArray(data) && data.length) return; } catch(e) {}
   }
+  if (isCreatorView()) {
+    try { await refreshCreatorLibrary(); }
+    catch (e) {
+      console.warn('Serie di Samuele non disponibili:', e);
+      showError('Non riesco a caricare le serie di Samuele. Controlla la connessione e ricarica la pagina.');
+    }
+    return;
+  }
   // [v17] Lo scomparto di un account non si riempie mai da qui: la sua libreria
   // e' quella sul cloud, e una libreria di partenza salvata con un timestamp
   // nuovo farebbe scartare lo snapshot vero come "piu' vecchio".
   if (storeScope !== GUEST_SCOPE) { if (!Array.isArray(data)) data = []; return; }
-  data = await loadStartingLibrary();
+  const empty = await loadEmptyLibrary();
+  if (storeScope !== GUEST_SCOPE) return;   // accesso o cambio di lista durante la fetch
+  data = empty;
   // Il file di partenza non porta id, tag ne' date di aggiunta: senza questo,
   // confronto fra serie, tag e UID del calendario ICS nascono zoppi.
   ensureSchema();
@@ -9253,25 +9381,13 @@ const shareShowCard = async (title) => {
   }
 };
 
-// [SCELTA] Il Reset non vuol dire la stessa cosa nei due scomparti, e per
-// questo si comporta in due modi diversi:
-//
-//   - Ospite: i dati vivono solo in questo browser e la libreria di riferimento
-//     e' quella versionata in data/Samuele-data.json. Qui "reset" vuol dire
-//     tornare a quel file, non restare con niente in mano.
-//   - Account: la libreria e' di chi ha fatto l'accesso. Ripopolarla con la
-//     lista di un altro sarebbe esattamente il bug corretto in v9, quando
-//     default-data.json era una libreria vera. Qui "reset" vuol dire svuotare,
-//     e per recuperare una lista c'e' Importa backup.
+// [SCELTA] Reset vuol dire svuotare, per l'ospite come per un account. Fino alla
+// v35 l'ospite tornava alla libreria di Samuele: dalla v36 quella ha uno
+// scomparto suo, dove il Reset non compare.
 const resetData = async () => {
-  const isGuest = storeScope === GUEST_SCOPE;
-  const prompt = isGuest
-    ? { title: 'Ripristina la libreria iniziale',
-        message: 'Serie e categorie di questo browser vengono sostituite da quelle del file data/Samuele-data.json.\n\nVoti, tempo di visione e diario NON vengono toccati, e tornano visibili sulle serie ripristinate.\n\nSe hai aggiunto serie che in quel file non ci sono, annulla ed esporta prima un backup.',
-        confirmLabel: 'Ripristina', danger: true }
-    : { title: 'Svuota la libreria',
-        message: 'Tutte le serie e le categorie vengono rimosse: resta solo la struttura vuota.\n\nVoti, tempo di visione e diario NON vengono toccati, e tornano visibili se riaggiungi le stesse serie.\n\nSe non hai un backup recente, annulla ed esporta prima.',
-        confirmLabel: 'Svuota', danger: true };
+  const prompt = { title: 'Svuota la libreria',
+    message: 'Tutte le serie e le categorie vengono rimosse: resta solo la struttura vuota.\n\nVoti, tempo di visione e diario NON vengono toccati, e tornano visibili se riaggiungi le stesse serie.\n\nSe non hai un backup recente, annulla ed esporta prima.',
+    confirmLabel: 'Svuota', danger: true };
 
   if (!(await confirmDialog(prompt))) return;
 
@@ -9279,26 +9395,14 @@ const resetData = async () => {
   collapsedCategories.clear();
   saveCollapsed();
 
-  if (isGuest) {
-    const seed = await loadGuestSeed();
-    data = seed.cats;
-    mergeSeedSideStores(seed);
-    pendingSeedId = seedIdOf(seed);
-  } else {
-    data = await loadEmptyLibrary();
-  }
+  data = await loadEmptyLibrary();
   // Il file di partenza non porta id, tag ne' date di aggiunta.
   ensureSchema();
 
-  // [PERF] Prima qui c'era showDetailsCache.clear(). Con l'ospite che ritrova
-  // ~150 serie, svuotare la cache vorrebbe dire una fetch TMDB per ognuna subito
-  // dopo il Reset. pruneDetailsCache toglie solo i dettagli delle serie che non
-  // ci sono piu': con la libreria vuota di un account il risultato e' identico
-  // a prima, con quella dell'ospite si evitano centinaia di richieste inutili.
+  // [PERF] Toglie solo i dettagli delle serie che non ci sono piu'.
   pruneDetailsCache();
 
   if (data.length) saveData();
-  if (isGuest && pendingSeedId) { markSeedApplied(pendingSeedId); pendingSeedId = null; }
   await render();
 };
 
@@ -9769,7 +9873,9 @@ const buildActionsMenuItems = () => {
       { type: 'separator' },
     );
   }
-  items.push(
+  // [v36] Le serie di Samuele si guardano e basta: niente voci che modificano.
+  const readOnly = isCreatorView();
+  if (!readOnly) items.push(
     // Il form "nuova categoria" e' nel pannello Categorie, che su desktop si
     // apre sfiorando il bordo sinistro: non e' un gesto che si scopre da soli.
     // Questa voce ce lo porta e mette il cursore nel campo.
@@ -9779,28 +9885,32 @@ const buildActionsMenuItems = () => {
       if (field) setTimeout(() => field.focus(), 320); // dopo la transizione del pannello
     } },
     { type: 'separator' },
+  );
+  items.push(
     // [v25] Il nome del tema attuale come suggerimento: si vede cosa c'e'
     // senza aprire il pannello.
     { icon: 'fa-palette',      label: 'Tema', hint: themeById(themePrefs.theme).name, onSelect: openThemePanel },
     { type: 'separator' },
     { icon: 'fa-share-nodes',  label: 'Condividi lista', onSelect: shareList },
+  );
+  if (!readOnly) items.push(
     { icon: 'fa-check-double', label: bulkMode ? 'Esci dalla selezione' : 'Seleziona più serie', onSelect: toggleBulkMode },
     { type: 'separator' },
     { icon: 'fa-download',     label: 'Esporta backup', onSelect: exportToFile },
     { icon: 'fa-upload',       label: 'Importa backup', onSelect: () => document.getElementById('importFileInput').click() },
   );
-  const orphans = orphanEntries().length;
+  const orphans = readOnly ? 0 : orphanEntries().length;
   if (orphans) items.push({ icon: 'fa-broom', label: `Dati orfani (${orphans})`, onSelect: openOrphansPanel });
   const notif = notificationMenuState();
   if (notif) items.push({ type: 'separator' }, notif);
-  items.push({ type: 'separator' }, { icon: 'fa-redo', label: storeScope === GUEST_SCOPE ? 'Reset: ripristina la libreria iniziale' : 'Reset: svuota la libreria', danger: true, onSelect: resetData });
+  if (!readOnly) items.push({ type: 'separator' }, { icon: 'fa-redo', label: 'Reset: svuota la libreria', danger: true, onSelect: resetData });
   return items;
 };
 const actionsMenuBtn = document.getElementById('actionsMenuBtn');
 actionsMenuBtn.onclick = () => openFloatingMenu(actionsMenuBtn, buildActionsMenuItems());
 // Il ⋮ dice se c'e' qualcosa da sistemare dentro (dati orfani), senza aprirlo.
 const refreshActionsBadge = () => {
-  const n = orphanEntries().length;
+  const n = isCreatorView() ? 0 : orphanEntries().length;
   actionsMenuBtn.classList.toggle('has-badge', n > 0);
   actionsMenuBtn.setAttribute('aria-label', n ? `Altre azioni (${n} dati orfani da sistemare)` : 'Altre azioni');
 };
@@ -9832,6 +9942,7 @@ if ('serviceWorker' in navigator) {
   // Deve venire prima di qualunque lettura: sposta le chiavi non namespaced
   // della versione precedente dentro lo scomparto 'guest'.
   migrateLegacyStorage();
+  releaseUntouchedGuestCopy(); // [v36] prima di initialScope, che guarda se l'ospite ha una lista
   // [v17] L'ultimo scomparto usato, non sempre 'guest': vedi initialScope.
   applyScope(initialScope());
   scopeInitialised = true;
@@ -9853,10 +9964,6 @@ if ('serviceWorker' in navigator) {
   // sovrascritte da quelle funzioni: non aveva alcun effetto sulla memoria, solo
   // su localStorage.
   await normalizeStoredData();
-  // Il timbro si prende adesso, a normalizzazione finita: e' lo stato che
-  // l'avvio successivo trovera' in localStorage se l'ospite non tocca nulla.
-  if (pendingSeedId) { markSeedApplied(pendingSeedId); pendingSeedId = null; }
-
   // [FIX] listenTo* non si chiamano piu' qui: li attiva onAuthStateChanged
   // quando (e solo se) c'e' un account. Chiamandoli anche qui si registravano
   // due snapshot listener sullo stesso documento.
@@ -9875,14 +9982,26 @@ if ('serviceWorker' in navigator) {
   setupViewToggle();
   setupNotifications();
   updateAccountUi();
+  document.getElementById('creatorBarGuest').onclick = () => switchLocalLibrary(GUEST_SCOPE);
+  // [v36] Chi non ha un account sceglie subito, senza aspettare Firebase. Se si
+  // era in un account (o si rientra da un accesso con redirect) decide
+  // onAuthStateChanged, che sa se la sessione vale ancora.
+  let backFromRedirect = false;
+  try { backFromRedirect = sessionStorage.getItem(AUTH_REDIRECT_KEY) === '1'; } catch (e) {}
+  if (isLocalScope(storeScope) && !backFromRedirect) openWelcome();
   await render();
   // [v17] Da qui in poi niente blocca piu' lo schermo: sincronizzazione, vetrina
   // e dettagli TMDB arrivano in background e ridisegnano solo se cambia qualcosa.
   if (!sdkAtBoot) {
-    loadFirebaseSdk().then(() => { initFirebase(); setupAuth(); });
+    loadFirebaseSdk().then(() => {
+      initFirebase();
+      setupAuth();
+      // Firebase non e' arrivato: nessuno dira' com'e' finito l'accesso.
+      if (!firestoreDb && isLocalScope(storeScope)) openWelcome();
+    });
   }
-  // Non blocca il primo disegno: la vetrina aggiornata arriva un attimo dopo.
-  refreshGuestSeedIfPristine().then((changed) => { if (changed) render(); }).catch(() => {});
+  // Non blocca il primo disegno: le serie di Samuele aggiornate arrivano dopo.
+  refreshCreatorLibrary().then((changed) => { if (changed) render(); }).catch(() => {});
   refreshStaleDetails({ force: true }).catch(() => {});
   setupBackgroundRefresh();
   // [v18] Tocco su una notifica con l'app chiusa: l'app si apre con ?tvn=...

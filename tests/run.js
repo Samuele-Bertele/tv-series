@@ -239,15 +239,15 @@ check('la vetrina, se ha voti, li ha nel formato dell\'app',
   SEED_JSON !== null
   && Object.values(SEED_JSON.ratings || {}).every(r => r && (typeof r.average === 'number' || typeof r.seasons === 'object')),
   'ogni voce dei voti deve avere average o seasons');
-check('i voti della vetrina entrano solo nello scomparto ospite',
-  /loadStartingLibrary = async \(\) => \{\s*\n\s*if \(storeScope !== GUEST_SCOPE\) return await loadEmptyLibrary\(\);\s*\n\s*const seed = await loadGuestSeed\(\);\s*\n\s*mergeSeedSideStores\(seed\);/.test(appJs)
-  && (appJs.match(/mergeSeedSideStores\(seed\)/g) || []).length === 2);
+check('le serie di Samuele entrano solo nello scomparto creator',
+  /const refreshCreatorLibrary = async \(\) => \{\s*\n\s*if \(!isCreatorView\(\)/.test(appJs)
+  && (appJs.match(/fetchLibraryFile\(CREATOR_DATA_URL\)/g) || []).length === 1);
 check('la libreria di partenza e\' versionata (.gitignore)',
   /^!data\/Samuele-data\.json$/m.test(gitignore),
-  'senza l\'eccezione il file non viene pubblicato e il Reset da ospite non trova nulla');
+  'senza l\'eccezione il file non viene pubblicato e le serie di Samuele non si vedono');
 check('.gitignore presente', fs.existsSync(path.join(ROOT, '.gitignore')));
 check('package.json presente', fs.existsSync(path.join(ROOT, 'package.json')));
-check('VERSION del service worker incrementata', /const VERSION = 'v35'/.test(sw));
+check('VERSION del service worker incrementata', /const VERSION = 'v36'/.test(sw));
 // [v16] Caricando dall'interfaccia web di GitHub le cartelle si perdono: run.js
 // e index.js erano finiti alla radice e npm test non partiva piu'.
 check('i test stanno in tests/', fs.existsSync(path.join(ROOT, 'tests/run.js')) && !fs.existsSync(path.join(ROOT, 'run.js')));
@@ -325,41 +325,27 @@ check('nessun iframe di YouTube incorporato',
 // ============================================================
 group('8c. Libreria di partenza: ospite vs account');
 // ============================================================
-// La regola in una riga: l'ospite riparte dalla libreria personale, un account
-// riparte vuoto. Se questa distinzione si perde, si torna al bug della v9 (la
-// lista di qualcuno che spunta dentro l'account di qualcun altro) oppure a
-// quello segnalato adesso (il Reset da ospite che lascia lo schermo vuoto).
+// La regola in una riga: ospite e account partono vuoti, le serie di Samuele
+// stanno in uno scomparto loro e non si modificano. Se la distinzione si perde
+// si torna al bug della v9 (la lista di qualcuno dentro l'account di un altro).
 check('le due librerie di partenza hanno costanti distinte',
   /const DEFAULT_DATA_URL = '\.\/data\/default-data\.json'/.test(appJs)
-  && /const GUEST_SEED_URL\s+= '\.\/data\/Samuele-data\.json'/.test(appJs));
-check('il percorso del seed compare solo dentro loadGuestSeed',
-  (appJs.match(/GUEST_SEED_URL/g) || []).length === 2);
-// [v16] Tre punti: primo avvio, Reset e controllo della vetrina aggiornata.
-// Il terzo chiede esplicitamente di NON ripiegare sulle categorie vuote.
-check('il seed si legge da tre soli punti (primo avvio, Reset, vetrina)',
-  (appJs.match(/loadGuestSeed\(\)/g) || []).length === 2
-  && (appJs.match(/loadGuestSeed\(\{ fallback: false \}\)/g) || []).length === 1);
-check('la vetrina si aggiorna solo nello scomparto ospite',
-  /const refreshGuestSeedIfPristine = async \(\) => \{\s*\n\s*if \(storeScope !== GUEST_SCOPE/.test(appJs)
-  && /const markSeedApplied = \(seedId\) => \{\s*\n\s*if \(storeScope !== GUEST_SCOPE/.test(appJs));
-check('la vetrina non sovrascrive una copia modificata',
-  /guestContentHash\(\) !== stamp\.hash\) return false;[\s\S]{0,400}guestContentHash\(\) !== stamp\.hash\) return false;/.test(appJs),
-  'serve il controllo prima E dopo la fetch');
-check('la scelta dipende dallo scomparto, non da chi chiama',
-  /loadStartingLibrary = async \(\) => \{\s*\n\s*if \(storeScope !== GUEST_SCOPE\) return await loadEmptyLibrary\(\);/.test(appJs));
+  && /const CREATOR_DATA_URL = '\.\/data\/Samuele-data\.json'/.test(appJs));
+check('il percorso delle serie di Samuele compare solo in refreshCreatorLibrary',
+  (appJs.match(/CREATOR_DATA_URL/g) || []).length === 2);
+check('cambio di scomparto durante la fetch: non si scrive nulla',
+  /fetchLibraryFile\(CREATOR_DATA_URL\);[\s\S]{0,200}if \(!isCreatorView\(\)\) return false;/.test(appJs));
+for (const fn of ['saveData', 'saveRatings', 'saveWatchData']) {
+  check(`${fn} rifiuta le modifiche alle serie di Samuele`,
+    new RegExp(`const ${fn} = async \\(\\) => \\{\\s*\\n\\s*if \\(isCreatorView\\(\\)\\) \\{ rejectCreatorEdit\\(\\);`).test(appJs));
+}
 check('un account nuovo parte dalla struttura vuota',
   /createEmptyUserDocs[\s\S]{0,1600}loadEmptyLibrary\(\)/.test(appJs)
-  && !/createEmptyUserDocs[\s\S]{0,1600}loadGuestSeed/.test(appJs),
-  'createEmptyUserDocs non deve vedere la libreria dell\'ospite');
-check('il Reset si ramifica sullo scomparto',
-  /const resetData = async \(\) => \{\s*\n\s*const isGuest = storeScope === GUEST_SCOPE;/.test(appJs));
-check('il Reset da ospite ripristina, il Reset da account svuota',
-  /if \(isGuest\) \{[\s\S]{0,300}loadGuestSeed\(\)[\s\S]{0,300}\} else \{[\s\S]{0,200}loadEmptyLibrary\(\)/.test(appJs));
-check('dopo il ripristino si normalizza lo schema',
-  /mergeSeedSideStores\(seed\);[\s\S]{0,400}ensureSchema\(\);/.test(appJs),
-  'il file di partenza non porta id, tag ne\' addedAt');
-check('voti e diario del seed sono additivi, mai sovrascritti',
-  /const mergeSeedSideStores[\s\S]{0,600}target\[key\] === undefined/.test(appJs));
+  && !/createEmptyUserDocs[\s\S]{0,1600}CREATOR_DATA_URL/.test(appJs),
+  'createEmptyUserDocs non deve vedere le serie di Samuele');
+check('il Reset svuota, e nelle serie di Samuele non compare',
+  /const resetData = async[\s\S]{0,900}data = await loadEmptyLibrary\(\);\s*\n[\s\S]{0,120}ensureSchema\(\);/.test(appJs)
+  && /if \(!readOnly\) items\.push\([^\n]*Reset: svuota/.test(appJs));
 check('il Reset non svuota piu\' la cache dei dettagli TMDB',
   !/showDetailsCache\.clear\(\);/.test(appJs) && /pruneDetailsCache\(\);\n/.test(appJs),
   'con ~150 serie ripristinate sarebbero altrettante fetch TMDB immediate');
@@ -611,7 +597,7 @@ group('9g. v23: libreria, font in locale, Vetrina (struttura)');
     && /const markSeason = [\s\S]{0,500}stampEpisode\(w, key, watched, today\)/.test(appJs));
   check('le date vivono in watchData, non in un quarto store',
     /w\.watchedAt = w\.watchedAt \|\| \{\}/.test(appJs) && !/scopedKey\('watched-?at'\)/i.test(appJs));
-  check('Reset non sta piu\' nella barra', !/id="resetBtn"/.test(html) && /label: storeScope === GUEST_SCOPE \? 'Reset/.test(appJs));
+  check('Reset non sta piu\' nella barra', !/id="resetBtn"/.test(html) && /label: 'Reset: svuota/.test(appJs));
   check('Statistiche e\' il pulsante pieno della barra',
     /class="btn btn-primary bar-action"\s*\n\s*id="statsBtn"/.test(html) && /class="btn btn-secondary bar-action"\s*\n\s*id="printListBtn"/.test(html));
   check('il form "aggiungi a mano" parte chiuso dietro al suo pulsante',
@@ -942,9 +928,8 @@ if (!jsdomOk) {
   check('i voti sono stati migrati', ls.getItem('tvtracker:guest:ratings') !== null);
   check('onAuthStateChanged registrato', authCallbacks.length === 1);
 
-  // Secondo avvio, browser pulito: l'ospite deve trovare la libreria del file
-  // invece di una pagina vuota. E' il caso segnalato (Reset che svuota tutto),
-  // qui verificato sul percorso gemello del primo avvio.
+  // Secondo avvio, browser pulito: la schermata d'ingresso con dietro le serie
+  // di Samuele, e le due strade senza account.
   const seedBootTest = async () => {
     if (!SEED_JSON) { results.push('  --   data/Samuele-data.json assente: test del seed saltato'); return; }
 
@@ -966,17 +951,102 @@ if (!jsdomOk) {
     await new Promise(r => setTimeout(r, 120));   // initData e' asincrona
 
     let stored = null;
-    try { stored = JSON.parse(w2.localStorage.getItem('tvtracker:guest:data')); } catch (e) {}
+    try { stored = JSON.parse(w2.localStorage.getItem('tvtracker:creator:data')); } catch (e) {}
     const titles = (cats) => (cats || []).flatMap(c => (c.shows || []).map(sh => sh.title));
 
-    check('l\'ospite chiede la libreria di partenza', asked.some(u => u.includes('Samuele-data.json')));
-    check('la libreria di partenza finisce nello scomparto ospite',
+    check('il primo avvio chiede le serie di Samuele', asked.some(u => u.includes('Samuele-data.json')));
+    check('le serie di Samuele finiscono nel loro scomparto',
       Array.isArray(stored) && titles(stored).length === titles(SEED_JSON.data).length && titles(stored).length > 0,
       `attese ${titles(SEED_JSON.data).length} serie, trovate ${stored ? titles(stored).length : 'nessuna'}`);
-    check('le serie ripristinate hanno id e tag',
+    check('hanno id e tag',
       Array.isArray(stored) && stored.every(c => c.id && c.shows.every(sh => sh.id && Array.isArray(sh.tags))));
     check('nessuno scomparto di account viene creato dall\'ospite',
-      !Object.keys(w2.localStorage).some(k => /^tvtracker:(?!guest:)/.test(k) && k.endsWith(':data')));
+      !Object.keys(w2.localStorage).some(k => /^tvtracker:(?!creator:)/.test(k) && k.endsWith(':data')));
+
+    // [v36] La schermata d'ingresso.
+    const wait2 = (ms) => new Promise(r => setTimeout(r, ms));
+    const d2 = w2.document;
+    const L2 = w2.localStorage;
+    check('ingresso: tre scelte, nell\'ordine chiesto',
+      [...d2.querySelectorAll('.welcome-modal .entry-choice strong')].map(x => x.textContent).join('|')
+        === 'Crea un account|Guarda le serie di Samuele|Continua come ospite');
+    d2.dispatchEvent(new w2.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    check('ingresso: Esc non salta la scelta, il confronto resta nel DOM',
+      !!d2.querySelector('.welcome-modal') && !!d2.getElementById('compareModal'));
+    // jsdom non scarica l'SDK: si simula Firebase irraggiungibile.
+    d2.querySelectorAll('script[src*="firebasejs"]').forEach(x => x.onerror?.());
+    d2.getElementById('welcomeAccount').click();
+    await wait2(20);
+    check('"Crea un account" apre il pannello Account',
+      !d2.querySelector('.welcome-modal') && d2.getElementById('authModal').style.display === 'flex');
+    d2.getElementById('authClose').click();
+    check('chiuso senza accedere: si torna alla scelta', !!d2.querySelector('.welcome-modal'));
+
+    d2.getElementById('welcomeCreator').click();
+    await wait2(60);
+    check('serie di Samuele: barra ed etichetta lo dicono',
+      !d2.getElementById('creatorBar').hidden && d2.getElementById('accountLabel').textContent === 'Serie di Samuele');
+    const creatorBefore = ['data', 'ratings', 'watchdata'].map(k => L2.getItem(`tvtracker:creator:${k}`)).join();
+    const cards = () => d2.querySelectorAll('.show-card').length;
+    const n0 = cards();
+    d2.getElementById('newCategoryName').value = 'Intrusa';
+    d2.getElementById('addCategoryForm').dispatchEvent(new w2.Event('submit', { bubbles: true, cancelable: true }));
+    await wait2(200);
+    check('serie di Samuele: la modifica e\' rifiutata e spiegata',
+      !!d2.querySelector('.readonly-modal') && cards() === n0 && n0 > 0 && !/Intrusa/.test(d2.getElementById('categoriesContainer').textContent)
+      && ['data', 'ratings', 'watchdata'].map(k => L2.getItem(`tvtracker:creator:${k}`)).join() === creatorBefore);
+
+    d2.getElementById('readonlyGuest').click();
+    await wait2(200);
+    check('ospite: lista propria, vuota', cards() === 0 && d2.getElementById('creatorBar').hidden
+      && JSON.parse(L2.getItem('tvtracker:guest:data')).every(c => c.shows.length === 0)
+      && L2.getItem('tvtracker:guest:ratings') === null);
+    d2.getElementById('newCategoryName').value = 'Mia';
+    d2.getElementById('addCategoryForm').dispatchEvent(new w2.Event('submit', { bubbles: true, cancelable: true }));
+    await wait2(100);
+    check('ospite: le modifiche si salvano nella sua lista',
+      /Mia/.test(L2.getItem('tvtracker:guest:data')) && !/"Mia"/.test(L2.getItem('tvtracker:creator:data')));
+    d2.getElementById('authSwitchBtn').click();
+    await wait2(200);
+    check('dal pannello Account si torna alle serie di Samuele', cards() === n0 && L2.getItem('tvtracker-local-choice') === 'creator');
+  };
+
+  // [v36] Accesso e uscita con la schermata d'ingresso, su un Firebase finto.
+  const welcomeAuthTest = async () => {
+    const d = new JSDOM(html, { runScripts: 'outside-only', url: 'https://example.test/' });
+    const win = d.window;
+    const cbs = [];
+    const col = { doc: () => ({ collection: () => col, get: async () => ({ exists: false }), set: async () => {}, onSnapshot: () => () => {} }) };
+    win.firebase = {
+      initializeApp: () => {},
+      firestore: Object.assign(() => ({ collection: () => col }), { FieldValue: { serverTimestamp: () => 'TS' } }),
+      auth: Object.assign(() => ({ onAuthStateChanged: (cb) => cbs.push(cb), getRedirectResult: () => Promise.resolve(null) }), { GoogleAuthProvider: function () {} }),
+    };
+    const cats = (n) => JSON.stringify([{ name: 'Drama', shows: n ? [{ title: 'Di Samuele' }] : [] }]);
+    win.fetch = async (url) => ({ ok: true, json: async () => ({ results: [] }), text: async () => cats(String(url).includes('Samuele-data')) });
+    win.matchMedia = () => ({ matches: false, addEventListener: () => {} });
+    win.IntersectionObserver = function () { this.observe = () => {}; this.unobserve = () => {}; this.disconnect = () => {}; };
+    win.requestAnimationFrame = (fn) => setTimeout(fn, 0);
+    win.scrollTo = () => {};
+    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+    const open = () => !!win.document.querySelector('.welcome-modal');
+    try {
+      win.eval(appJs);
+      await wait(120);
+      await cbs[0](null);
+      check('senza account: una sola schermata d\'ingresso', win.document.querySelectorAll('.welcome-modal').length === 1);
+      await cbs[0]({ uid: 'nuovo', isAnonymous: false, displayName: 'T' });
+      await wait(50);
+      check('accesso: la schermata si chiude e l\'account nasce vuoto', !open()
+        && !win.document.querySelector('.show-card') && !/Di Samuele/.test(win.localStorage.getItem('tvtracker:nuovo:data')));
+      await cbs[0](null);
+      await wait(50);
+      check('uscita dall\'account: si sceglie di nuovo', open());
+      win.document.getElementById('welcomeGuest').click();
+      await wait(80);
+      await cbs[0](null);
+      check('scelta fatta: non si ripresenta', !open() && !win.document.querySelector('.show-card'));
+    } catch (e) { check('test dell\'ingresso con Firebase completato', false, e.message); }
   };
 
   // [VOTO PER STAGIONE] Il flusso vero, sul codice vero: modale, selettore
@@ -1614,8 +1684,8 @@ if (!jsdomOk) {
     check('chiusa la Vetrina non resta nulla in <body>', !doc.querySelector('.stx-tip') && !doc.querySelector('.vtr-modal'));
   };
 
-  // [v16] La vetrina dell'ospite segue il file sul sito finche' l'ospite non
-  // tocca nulla; da quel momento la sua copia vince.
+  // [v36] Le serie di Samuele seguono il file sul sito. La copia che l'ospite
+  // riceveva prima della v36 si toglie solo se non l'aveva toccata.
   const seedRefreshTest = async () => {
     const wait = (ms) => new Promise(r => setTimeout(r, ms));
     const seedA = { app: 'tvtracker', version: 2, data: [{ name: 'Drama', shows: [{ title: 'Uno' }] }],
@@ -1641,21 +1711,31 @@ if (!jsdomOk) {
       for (let i = 0; i < win.localStorage.length; i++) { const k = win.localStorage.key(i); out[k] = win.localStorage.getItem(k); }
       return out;
     };
-    const titles = (store) => JSON.parse(store['tvtracker:guest:data'] || '[]').flatMap(c => c.shows.map(s => s.title));
+    const titles = (store, scope = 'creator') => JSON.parse(store[`tvtracker:${scope}:data`] || '[]').flatMap(c => c.shows.map(s => s.title));
     try {
       const s1 = await boot(seedA);
-      check('primo avvio: vetrina caricata e timbrata', titles(s1).join() === 'Uno' && !!s1['tvtracker:guest:seed']);
+      check('primo avvio: serie di Samuele caricate e timbrate', titles(s1).join() === 'Uno' && !!s1['tvtracker:creator:seed']);
       const s2 = await boot(seedB, s1);
-      check('vetrina aggiornata per l\'ospite che non ha toccato nulla', titles(s2).join() === 'Uno,Due', titles(s2).join());
-      const r = JSON.parse(s2['tvtracker:guest:ratings']);
-      r.Due = { cast: 9, trama: 9, ambientazione: 9, colonna_sonora: 9, coinvolgimento: 9, average: 9 };
-      s2['tvtracker:guest:ratings'] = JSON.stringify(r);
-      const s3 = await boot(seedC, s2);
-      check('copia modificata dall\'ospite: il file nuovo non la sovrascrive',
-        titles(s3).join() === 'Uno,Due' && JSON.parse(s3['tvtracker:guest:ratings']).Due?.average === 9);
-      const legacy = { 'tvtracker:guest:data': s1['tvtracker:guest:data'], 'tvtracker:guest:migrated': '1' };
-      const s4 = await boot(seedB, legacy);
-      check('copia senza timbro (prima della v16): non si tocca', titles(s4).join() === 'Uno');
+      check('file cambiato: la copia locale si aggiorna', titles(s2).join() === 'Uno,Due', titles(s2).join());
+
+      // Copia della v35, intatta: l'impronta 'hash' e' quella calcolata allora.
+      const v35 = {
+        'tvtracker:guest:migrated': '1',
+        'tvtracker:guest:data': JSON.stringify([{ name: 'Drama', id: 'c', type: 'normal', shows: [{ title: 'Uno', id: 's', tags: [], addedAt: '2026-01-01' }] }]),
+        'tvtracker:guest:ratings': JSON.stringify(seedA.ratings),
+        'tvtracker:guest:watchdata': '{}',
+        'tvtracker:guest:seed': JSON.stringify({ seed: 'x', hash: '6820451a' }),
+      };
+      const s3 = await boot(seedC, v35);
+      check('copia v35 mai toccata: l\'ospite riparte dalle serie di Samuele',
+        titles(s3).join() === 'Uno,Due,Tre' && s3['tvtracker:guest:data'] === undefined && s3['tvtracker:guest:ratings'] === undefined);
+      const touched = { ...v35, 'tvtracker:guest:ratings': JSON.stringify({ Uno: { ...seedA.ratings.Uno, average: 9 } }) };
+      const s4 = await boot(seedC, touched);
+      check('copia v35 con un voto cambiato: resta la lista dell\'ospite',
+        titles(s4, 'guest').join() === 'Uno' && JSON.parse(s4['tvtracker:guest:ratings']).Uno.average === 9 && !s4['tvtracker:creator:data']);
+      const { 'tvtracker:guest:seed': _stamp, ...legacy } = v35;
+      const s5 = await boot(seedB, legacy);
+      check('copia senza timbro (prima della v16): non si tocca', titles(s5, 'guest').join() === 'Uno');
     } catch (e) { check('test della vetrina completato', false, e.message); }
   };
 
@@ -2461,6 +2541,7 @@ if (!jsdomOk) {
           'la libreria dell\'ospite e\' finita sull\'account');
       })
       .then(seedBootTest)
+      .then(welcomeAuthTest)
       .then(seasonRatingTest)
       .then(searchSectionsTest)
       .then(statsTest)

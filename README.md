@@ -18,6 +18,7 @@ Libreria e gestore di serie TV. App web statica (PWA), senza build: si apre
 - **Tipo di categoria** scelto dal pulsante sull'intestazione (in corso, lista d'attesa, in futuro, serie viste): rinominare una categoria non ne cambia più il comportamento
 - **Dati orfani**: voti e diario di serie tolte dalla libreria, da riaggiungere o cancellare (menu ⋮)
 - **Statistiche** ("Osservatorio", v22; dalla v24 una serie in più categorie conta una volta e una serie vista che è di nuovo in "Sto guardando" resta fra le viste): in apertura il **Nucleo**, un anello con il tempo (visto, rewatch, resta, lista d'attesa) e attorno un raggio per ogni serie vista o in corso, lungo quanto il tempo che ci hai passato e colorato col voto; il centro legge la serie o il pezzo d'anello indicato (mouse, tocco, frecce da tastiera), un clic apre la scheda, l'unità passa da ore a giorni a settimane. Poi serie viste e visioni totali con i rewatch (2 serie viste 3 volte = 2 serie, 6 visioni), episodi e stagioni, spettro dei voti a colonne che mostrano le serie di quella fascia, impronta a cinque assi con sopra la serie su cui passi, dispersione tuo voto / voto TMDB, generi, reti, decenni e tag che si aprono sulle serie, diario degli ultimi 12 mesi con cursore, stato su TMDB, categorie
+- **Ingresso senza account** (v36): si sceglie fra creare un account, guardare le serie di Samuele (sola lettura) e continuare come ospite con una lista propria
 - **Account**: da ospite i dati restano su questo dispositivo; con l'accesso (anonimo o Google) la libreria si sincronizza
 - **Ricerca unificata**: un solo campo filtra la libreria e, da 3 caratteri, propone sotto le serie TMDB che non hai ancora
 - **Filtro per piattaforma** (v24): sotto la ricerca una riga con Netflix, Disney+, Prime Video, Paramount+, HBO Max e NOW (più Apple TV, RaiPlay e Crunchyroll quando almeno una serie ci si trova), ognuna con il solo logo, quadrato con gli angoli tondi come un'app; nome e numero di serie compaiono su quelle scelte (v32). Toccandone una o più resta la libreria divisa per categorie con le sole serie in abbonamento su quelle piattaforme in Italia; si somma alla ricerca. Dati JustWatch via TMDB
@@ -47,8 +48,8 @@ Libreria e gestore di serie TV. App web statica (PWA), senza build: si apre
 | `.claude/skills/tvtracker-theme-assets/` | [v26] Standard e strumenti per la grafica dei temi: `scripts/render_kit.py` (luce, metalli, vetro, tubi, sagome) e un `render_<tema>.py` per tema rigenerano le immagini a costo zero; `process_asset.py` le converte in WebP e scrive il manifest |
 | `fonts/` | Sora e Unbounded (variabili, woff2) e Grenze Gotisch 700 (solo latin, per i titoli del tema Disincanto) con le licenze OFL: serviti dal sito, non da Google Fonts |
 | `vendor/fontawesome/` | Font Awesome Free 6.4.0, solo base + solid, con la licenza: servito dal sito, non da cdnjs |
-| `data/default-data.json` | Categorie **vuote**: punto di partenza dei nuovi account e del Reset fatto da dentro un account |
-| `data/Samuele-data.json` | Libreria di partenza dello scomparto **ospite** (formato backup v2): primo avvio e Reset da ospite |
+| `data/default-data.json` | Categorie **vuote**: punto di partenza dell'ospite e dei nuovi account, e del Reset |
+| `data/Samuele-data.json` | Le **serie di Samuele** (formato backup v2), mostrate in sola lettura a chi non ha un account |
 | `firestore.rules` | Regole di sicurezza Firestore (**da applicare**, vedi sotto) |
 | `functions/index.js` | Cloud Function per le notifiche (**non collegata**, vedi il commento in testa) |
 | `tests/run.js` | Smoke test: `npm install && npm test` |
@@ -130,12 +131,13 @@ python3 -m http.server 8000
 
 ## Account e sincronizzazione
 
-L'app ha **due stati e due soli**, e lo dice in chiaro sia nell'etichetta accanto
+L'app ha **tre stati**, e lo dice in chiaro sia nell'etichetta accanto
 all'icona utente sia nel badge in alto:
 
 | Stato | Dove stanno i dati | Badge |
 |---|---|---|
 | **Ospite** (nessun accesso) | Solo in questo browser. Firestore non viene toccato. | Solo questo dispositivo |
+| **Serie di Samuele** (nessun accesso, v36) | Copia locale di `data/Samuele-data.json`, non modificabile. | Sola lettura |
 | **Accesso** (anonimo o Google) | `users/{uid}/tvtracker/{shows,ratings,watchdata}` | Sincronizzato |
 
 - **Accesso anonimo**: sincronizza, ma è legato al singolo browser. Se esci non
@@ -153,49 +155,36 @@ all'icona utente sia nel badge in alto:
 - **Eliminazione**: dalla modale Account si possono cancellare i tre documenti e
   l'account stesso. La copia locale del dispositivo non viene toccata.
 
-### Libreria di partenza: due file, due significati
+### Ingresso senza account (v36)
 
-Ospite e account non partono dallo stesso posto, e il Reset segue la stessa
-regola:
+Chi apre il sito senza account vede `openWelcome()`: creare un account, guardare
+le serie di Samuele, continuare come ospite. La scelta sta in
+`tvtracker-local-choice`, si cambia dal pannello Account e si azzera uscendo da
+un account.
 
-| Scomparto | Primo avvio e Reset | File |
-|---|---|---|
-| **Ospite** | Ripristina la libreria personale | `data/Samuele-data.json` |
-| **Account** | Riparte vuoto | `data/default-data.json` |
+| Scomparto | Primo avvio | Reset | File |
+|---|---|---|---|
+| `guest` | Vuoto | Svuota | `data/default-data.json` |
+| `creator` | Serie di Samuele | Non c'è | `data/Samuele-data.json` |
+| account | Vuoto | Svuota | `data/default-data.json` |
 
-Il motivo è che i due scomparti non hanno lo stesso proprietario. Quello ospite
-e' questo browser e basta: la sua libreria di riferimento è quella versionata
-nel repo, e "riparti da capo" vuol dire tornare li'. Un account è di chi ci ha
-fatto accesso: ripopolarlo con la lista di un altro sarebbe il bug corretto in
-v9, quando `default-data.json` era una libreria vera e chiunque premesse Reset
-si ritrovava in casa l'elenco del proprietario.
-
-A deciderlo è sempre `storeScope`, in `loadStartingLibrary()` e in
-`resetData()`, mai il punto in cui la funzione viene chiamata. `GUEST_SEED_URL`
-compare in un solo posto, dentro `loadGuestSeed()`.
-
-Due dettagli che vale la pena non dimenticare:
-
-- **Voti e diario del file sono additivi.** `mergeSeedSideStores()` aggiunge solo
-  le chiavi che in questo browser non ci sono già: un ripristino non cancella
-  mai un voto messo dopo.
-- **`data/Samuele-data.json` è la vetrina pubblica**: viene servito da GitHub
-  Pages e contiene anche voti e diario (e' un backup completo). Chiunque apra il
-  sito senza accedere vede quella libreria; chi crea un account parte comunque
-  vuoto. Tutto cio' che ci metti dentro, date di visione comprese, è leggibile
-  da chiunque.
-- **La vetrina si aggiorna da sola** (v16). Quando lo scomparto ospite viene
-  riempito dal file, `markSeedApplied()` salva in `tvtracker:guest:seed`
-  l'impronta del file e quella del contenuto. All'avvio
-  `refreshGuestSeedIfPristine()` riscarica il file: se l'ospite non ha toccato
-  nulla e il file è cambiato, passa alla versione nuova. Se l'ospite ha
-  modificato anche solo un voto, la sua copia vince. Le copie di prima della
-  v16 non hanno il timbro e non vengono toccate: per agganciarle basta un Reset.
+- **Le serie di Samuele non si modificano.** `saveData`, `saveRatings` e
+  `saveWatchData` nello scomparto `creator` chiamano `rejectCreatorEdit()`:
+  ricarica la copia salvata e propone una lista propria. Ogni nuova modifica che
+  passa da quelle tre funzioni è già coperta. I comandi che servono solo a
+  modificare sono nascosti da `.creator-view`.
+- **La copia locale si aggiorna da sola**: `refreshCreatorLibrary()` riscarica il
+  file una volta per visita e lo confronta con il timbro `tvtracker:creator:seed`.
+- **`data/Samuele-data.json` è pubblico**: GitHub Pages lo serve con voti, diario
+  e date di visione. Tutto cio' che ci metti dentro è leggibile da chiunque.
+- **Prima della v36** l'ospite riceveva una copia modificabile di quel file.
+  `releaseUntouchedGuestCopy()` la toglie all'avvio se non era mai stata toccata;
+  se l'ospite aveva cambiato anche solo un voto, resta la sua lista.
 
 ### Scomparti per identita' (importante)
 
 Ogni identita' ha il suo scomparto in localStorage:
-`tvtracker:{uid|guest}:{data,ratings,watchdata,data-ts,ratings-ts,watchdata-ts}`.
+`tvtracker:{uid|guest|creator}:{data,ratings,watchdata,data-ts,ratings-ts,watchdata-ts}`.
 Il passaggio da uno all'altro avviene in `applyScope()`, che va chiamata
 **prima** di attaccare i listener Firestore e che **azzera i timestamp**.
 
