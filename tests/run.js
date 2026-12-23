@@ -247,7 +247,7 @@ check('la libreria di partenza e\' versionata (.gitignore)',
   'senza l\'eccezione il file non viene pubblicato e il Reset da ospite non trova nulla');
 check('.gitignore presente', fs.existsSync(path.join(ROOT, '.gitignore')));
 check('package.json presente', fs.existsSync(path.join(ROOT, 'package.json')));
-check('VERSION del service worker incrementata', /const VERSION = 'v26'/.test(sw));
+check('VERSION del service worker incrementata', /const VERSION = 'v29'/.test(sw));
 // [v16] Caricando dall'interfaccia web di GitHub le cartelle si perdono: run.js
 // e index.js erano finiti alla radice e npm test non partiva piu'.
 check('i test stanno in tests/', fs.existsSync(path.join(ROOT, 'tests/run.js')) && !fs.existsSync(path.join(ROOT, 'run.js')));
@@ -652,7 +652,7 @@ group('9h. v24: piattaforme e serie in piu\' categorie (struttura)');
   check('contano solo abbonamento e gratis, non noleggio e acquisto',
     /const PLATFORM_OFFERS = \['flatrate', 'free', 'ads'\];/.test(appJs));
   check('le sei piattaforme richieste ci sono tutte, sempre in vista',
-    ['Netflix', 'Disney\\+', 'Prime Video', 'Paramount\\+', 'HBO Max', 'NOW'].every(n => new RegExp(`label: '${n}',\\s+match:[^\\n]*\\}`).test(appJs))
+    ['Netflix', 'Disney\\+', 'Prime Video', 'Paramount\\+', 'HBO Max', 'NOW'].every(n => new RegExp(`label: '${n}',\\s+mark: '[^']+',\\s+match:[^\\n]*\\}`).test(appJs))
     && (appJs.match(/extra: true \}/g) || []).length === 3);
   check('una voce senza piattaforme si riscarica una volta',
     /if \(d && !Array\.isArray\(d\.platforms\)\) return true;/.test(appJs));
@@ -665,8 +665,9 @@ group('9h. v24: piattaforme e serie in piu\' categorie (struttura)');
   check('la riga delle piattaforme sta nella pagina e sparisce in stampa',
     /<div class="plat-bar" id="platformBar" hidden><\/div>/.test(html)
     && /@media print \{ \.plat-bar \{ display: none !important; \} \}/.test(css));
-  check('sul telefono la riga scorre, con chip da 44px',
-    /\.plat-row \{\s*flex-wrap: nowrap; overflow-x: auto;/.test(css) && /@media \(pointer: coarse\) \{\s*\.plat-chip \{ min-height: 44px; \}/.test(css));
+  check('sul telefono la riga scorre, con loghi da almeno 44px',
+    /\.plat-row \{\s*flex-wrap: nowrap; overflow-x: auto;/.test(css) && [...css.matchAll(/--plat-size: (\d+)px/g)].every(m => Number(m[1]) >= 44)
+    && /height: var\(--plat-size\); min-width: var\(--plat-size\)/.test(css));
   check('statistiche: le copie di una serie si raccolgono prima di contarle',
     /const librarySeries = \(/.test(appJs) && /const series = librarySeries\(\{ includeFuture, includeWatching \}\);/.test(appJs)
     && !/seenTitles/.test(appJs));
@@ -1414,12 +1415,17 @@ if (!jsdomOk) {
 
     const visible = () => [...doc.querySelectorAll('#categoriesContainer .show-card')]
       .filter(c => !c.classList.contains('search-hidden') && c.closest('.category').style.display !== 'none').map(c => c.dataset.title);
+    const written = () => [...doc.querySelectorAll('#platformBar .plat-chip')]
+      .filter(c => !c.querySelector('.plat-text').classList.contains('sr-only')).map(c => c.dataset.platform).join();
+    check('nessuna piattaforma scelta: solo loghi, il nome resta agli screen reader', written() === ''
+      && /Netflix\s+1 serie/.test(bar.querySelector('.plat-chip[data-platform="netflix"]').textContent), written());
     const nf = bar.querySelector('.plat-chip[data-platform="netflix"]');
     nf.focus(); nf.click();
     await wait(20);
     check('un chip filtra la libreria, sempre per categorie', visible().join() === 'Dexter,Dexter,Dexter', visible().join());
     check('il chip premuto si vede premuto', doc.querySelector('#platformBar .plat-chip[data-platform="netflix"]')?.getAttribute('aria-pressed') === 'true');
     check('...e tiene il fuoco', doc.activeElement?.dataset?.platform === 'netflix');
+    check('nome e numero solo sulla piattaforma scelta', written() === 'netflix', written());
     doc.querySelector('#platformBar .plat-chip[data-platform="hbo"]').click();
     await wait(20);
     check('piu\' chip: una qualsiasi delle piattaforme', visible().join() === 'Dexter,Nuova,Dexter,Dexter', visible().join());
