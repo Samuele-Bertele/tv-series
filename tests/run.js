@@ -247,7 +247,7 @@ check('la libreria di partenza e\' versionata (.gitignore)',
   'senza l\'eccezione il file non viene pubblicato e il Reset da ospite non trova nulla');
 check('.gitignore presente', fs.existsSync(path.join(ROOT, '.gitignore')));
 check('package.json presente', fs.existsSync(path.join(ROOT, 'package.json')));
-check('VERSION del service worker incrementata', /const VERSION = 'v32'/.test(sw));
+check('VERSION del service worker incrementata', /const VERSION = 'v34'/.test(sw));
 // [v16] Caricando dall'interfaccia web di GitHub le cartelle si perdono: run.js
 // e index.js erano finiti alla radice e npm test non partiva piu'.
 check('i test stanno in tests/', fs.existsSync(path.join(ROOT, 'tests/run.js')) && !fs.existsSync(path.join(ROOT, 'run.js')));
@@ -2287,7 +2287,7 @@ if (!jsdomOk) {
         'What If...?': { ts: Date.now(), data: { v: 2, id: 155386, seasons: [], status: 'Ended', genre_ids: [], platforms: [] } },
         [mostro]: { ts: Date.now(), data: null },
       }));
-      win.eval(appJs + `\n;window.__m = { data: () => data, showDetailsCache, openShowDetails, openMatchModal, findBestMatch, parseTmdbLink, notifyShowId, matchKey, ratings: () => ratingsData };`);
+      win.eval(appJs + `\n;window.__m = { data: () => data, render, showDetailsCache, openShowDetails, openMatchModal, findBestMatch, parseTmdbLink, notifyShowId, matchKey, ratings: () => ratingsData };`);
       await wait(900);
       const t = win.__m;
       const show = (title) => t.data()[0].shows.find(s => s.title === title);
@@ -2298,9 +2298,13 @@ if (!jsdomOk) {
       check('una scelta fatta a mano non viene mai corretta', show('La Guerra dei Mondi').tmdbId === 2255);
       check('Il mostro di Firenze: voce di film, mai salvata come id di serie',
         show(mostro).tmdbMovieId === 962826 && !show(mostro).tmdbId && t.showDetailsCache.get(mostro)?.overview === 'trama film'
-        && t.showDetailsCache.get(mostro).number_of_episodes === 1 && t.notifyShowId(show(mostro)) === null, JSON.stringify(show(mostro)));
+        && t.showDetailsCache.get(mostro).number_of_episodes === 2 && t.showDetailsCache.get(mostro).episode_run_time[0] === 65 && t.notifyShowId(show(mostro)) === null, JSON.stringify(show(mostro)));
       check('fra omonimi vince la piu\' votata', show('Omonima').tmdbId === 12);
       check('"What/If" non e\' "What If...?"', t.matchKey('What/If') !== t.matchKey('What If...?'));
+      // Chi ha gia' aperto la v30 ha in cache la versione da una puntata.
+      t.showDetailsCache.set(mostro, { ...t.showDetailsCache.get(mostro), number_of_episodes: 1 });
+      await t.render(); await wait(300);
+      check('Il mostro di Firenze: la cache da una puntata si aggiorna a 2', t.showDetailsCache.get(mostro)?.number_of_episodes === 2);
       const calls = asked.length;
       await wait(500);
       check('nessuna fetch in ciclo dopo le correzioni', asked.length === calls, `${asked.length - calls} richieste in piu'`);

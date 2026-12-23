@@ -1,6 +1,9 @@
 // TVTRACKER — service worker
 // Va posizionato nella stessa cartella di index.html (la registrazione usa './sw.js')
 //
+// [v34] Il mostro di Firenze ha 2 episodi da circa 65 minuti, non una puntata
+// unica: TMDB lo cataloga come film. Cambiati app.js, index.html.
+//
 // [v32] Filtro per piattaforma: solo i loghi, quadrati con gli angoli tondi
 // come le app sul telefono. Nome e numero di serie compaiono quando la
 // piattaforma e' scelta. Cambiati app.js, styles.css, index.html.
@@ -209,7 +212,7 @@
 // Ora l'HTML resta network-first (deve poter cambiare subito), mentre
 // styles.css e app.js passano dal ramo cache-first: si scaricano una volta sola
 // e cambiano solo quando cambia VERSION.
-const VERSION = 'v32';
+const VERSION = 'v34';
 const CACHE = `tvtracker-${VERSION}`;
 // [v25] Fogli e immagini dei temi in una cache a parte: si riempie solo con il
 // tema che si usa davvero (niente precache di tutti i temi) e non cresce oltre

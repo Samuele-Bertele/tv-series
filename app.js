@@ -949,7 +949,9 @@ const dropMismatchedDetails = () => {
   for (const [title, wanted] of links) {
     if (!showDetailsCache.has(title)) continue;
     const d = showDetailsCache.get(title);
-    if (d && wanted.has(d.movie_id ? `movie:${d.movie_id}` : `tv:${d.id}`)) continue;
+    // [v34] Un film salvato col vecchio numero di puntate va riscaricato.
+    const stalePuntate = d?.movie_id && d.number_of_episodes !== movieEpisodeCount(d.movie_id);
+    if (d && !stalePuntate && wanted.has(d.movie_id ? `movie:${d.movie_id}` : `tv:${d.id}`)) continue;
     showDetailsCache.delete(title);
     detailsFetchedAt.delete(title);
     removed = true;
@@ -2446,17 +2448,24 @@ const slimEpisode = (ep) => ep ? {
 } : null;
 
 // [v30] Un film ha una risposta fatta diversamente: la si riporta alla forma di
-// una serie con una stagione da un episodio, cosi' il resto dell'app non cambia.
-const movieAsShow = (m) => ({
+// una serie con una stagione (di solito da un episodio), cosi' il resto dell'app non cambia.
+// [v34] TMDB tiene un film solo anche quando la docuserie e' uscita a puntate:
+// il numero vero (e i minuti di ciascuna) va scritto qui.
+const MOVIE_EPISODES = {
+  962826: { count: 2, minutes: 65 }, // Il mostro di Firenze: 2 su Netflix, 2 ore e 10 in tutto
+};
+const movieEpisodeCount = (movieId) => MOVIE_EPISODES[movieId]?.count || 1;
+
+const movieAsShow = (m, movieId) => ({
   ...m,
   name: m.title, original_name: m.original_title,
   first_air_date: m.release_date,
-  number_of_episodes: 1,
-  seasons: [{ season_number: 1, episode_count: 1, name: 'Puntata unica', air_date: m.release_date || null }],
+  number_of_episodes: movieEpisodeCount(movieId),
+  seasons: [{ season_number: 1, episode_count: movieEpisodeCount(movieId), name: movieEpisodeCount(movieId) > 1 ? 'Stagione 1' : 'Puntata unica', air_date: m.release_date || null }],
   status: m.status === 'Released' ? 'Ended' : m.status,
   networks: m.production_companies,
   origin_country: m.origin_country || m.production_countries?.map(c => c.iso_3166_1),
-  episode_run_time: m.runtime ? [m.runtime] : [],
+  episode_run_time: MOVIE_EPISODES[movieId] ? [MOVIE_EPISODES[movieId].minutes] : (m.runtime ? [m.runtime] : []),
 });
 
 // L'abbinamento salvato per un titolo, da qualunque sua copia: se una copia non
@@ -2499,7 +2508,7 @@ const fetchShowDetails = async (title, knownId = null, { force = false, urgent =
       const dr = await fetch(`https://api.themoviedb.org/3/${movieId ? `movie/${movieId}` : `tv/${tmdbId}`}?api_key=${TMDB_API_KEY}&language=it-IT&append_to_response=credits,videos,watch/providers&include_video_language=it,en,null`);
       if (!dr.ok) throw new Error(`details HTTP ${dr.status}`);
       const raw = await dr.json();
-      const details = movieId ? movieAsShow(raw) : raw;
+      const details = movieId ? movieAsShow(raw, movieId) : raw;
       const filteredSeasons = (details.seasons||[]).filter(s=>s.season_number>0).sort((a,b)=>a.season_number-b.season_number);
       const showDetails = {
         v: DETAILS_SCHEMA_VERSION,
