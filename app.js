@@ -1461,16 +1461,18 @@ const renderProvidersHtml = (prov) => {
 // conta per la piattaforma del canale, non per Prime Video.
 // Le prime sei sono sempre nella riga; le altre (`extra`) solo se almeno una
 // serie della libreria ci si trova.
+// `mark` sta nel quadrato al posto del logo quando il logo non c'e' (prima
+// apertura, offline).
 const PLATFORMS = [
-  { key: 'netflix',     label: 'Netflix',     match: /^netflix\b/ },
-  { key: 'disney',      label: 'Disney+',     match: /^disney\s*(\+|plus)/ },
-  { key: 'prime',       label: 'Prime Video', match: /^(amazon\s+)?prime\s+video\b/ },
-  { key: 'paramount',   label: 'Paramount+',  match: /^paramount\s*(\+|plus)/ },
-  { key: 'hbo',         label: 'HBO Max',     match: /^(hbo\s*)?max\b/ },
-  { key: 'now',         label: 'NOW',         match: /^now(\s*tv)?\b/ },
-  { key: 'apple',       label: 'Apple TV',    match: /^apple\s*tv\b/, extra: true },
-  { key: 'raiplay',     label: 'RaiPlay',     match: /^rai\s*play\b/, extra: true },
-  { key: 'crunchyroll', label: 'Crunchyroll', match: /^crunchyroll\b/, extra: true },
+  { key: 'netflix',     label: 'Netflix',     mark: 'N',    match: /^netflix\b/ },
+  { key: 'disney',      label: 'Disney+',     mark: 'D+',   match: /^disney\s*(\+|plus)/ },
+  { key: 'prime',       label: 'Prime Video', mark: 'PV',   match: /^(amazon\s+)?prime\s+video\b/ },
+  { key: 'paramount',   label: 'Paramount+',  mark: 'P+',   match: /^paramount\s*(\+|plus)/ },
+  { key: 'hbo',         label: 'HBO Max',     mark: 'HBO',  match: /^(hbo\s*)?max\b/ },
+  { key: 'now',         label: 'NOW',         mark: 'NOW',  match: /^now(\s*tv)?\b/ },
+  { key: 'apple',       label: 'Apple TV',    mark: 'TV',   match: /^apple\s*tv\b/, extra: true },
+  { key: 'raiplay',     label: 'RaiPlay',     mark: 'Rai',  match: /^rai\s*play\b/, extra: true },
+  { key: 'crunchyroll', label: 'Crunchyroll', mark: 'CR',   match: /^crunchyroll\b/, extra: true },
 ];
 const PLATFORM_BY_KEY = new Map(PLATFORMS.map(p => [p.key, p]));
 const PLATFORM_OFFERS = ['flatrate', 'free', 'ads'];
@@ -1600,12 +1602,16 @@ const renderPlatformBar = () => {
   // Una piattaforma scelta che non esiste piu' nella riga non deve restare un
   // filtro invisibile.
   for (const k of [...platformFilter]) if (!shown.some(p => p.key === k)) platformFilter.delete(k);
+  // Solo il logo, come un'app sul telefono. Nome e numero si vedono quando la
+  // piattaforma e' scelta; altrimenti restano per gli screen reader.
   const chips = shown.map(p => {
     const on = platformFilter.has(p.key);
     const logo = platformLogos[p.key];
-    return `<button type="button" class="plat-chip${on ? ' is-on' : ''}" data-platform="${p.key}" aria-pressed="${on}">`
-      + (logo ? `<span class="plat-logo"><img src="https://image.tmdb.org/t/p/w92${escapeHtml(logo)}" alt="" loading="lazy" decoding="async"></span>` : '')
-      + `<span class="plat-name">${escapeHtml(p.label)}</span><span class="plat-count">${fmtInt(counts[p.key])}<span class="sr-only"> serie</span></span></button>`;
+    const n = counts[p.key];
+    return `<button type="button" class="plat-chip${on ? ' is-on' : ''}" data-platform="${p.key}" aria-pressed="${on}" title="${escapeHtml(p.label)}">`
+      + `<span class="plat-logo"><span class="plat-mark" aria-hidden="true">${escapeHtml(p.mark)}</span>`
+      + (logo ? `<img src="https://image.tmdb.org/t/p/w154${escapeHtml(logo)}" alt="" decoding="async">` : '')
+      + `</span><span class="plat-text${on ? '' : ' sr-only'}"><span class="plat-name">${escapeHtml(p.label)}</span> <span class="plat-count">${fmtInt(n)} serie</span></span></button>`;
   }).join('');
   const names = PLATFORMS.filter(p => platformFilter.has(p.key)).map(p => p.label);
   const waiting = pending ? ` Mancano ancora i dati di ${fmtInt(pending)} serie.` : '';
@@ -1624,19 +1630,27 @@ const renderPlatformBar = () => {
     + (platformFilter.size ? `<button type="button" class="plat-clear"><i class="fas fa-times" aria-hidden="true"></i> Mostra tutte</button>` : '')
     + `</div>`;
   if (scrollX) bar.querySelector('.plat-row').scrollLeft = scrollX;
-  bar.querySelectorAll('.plat-logo img').forEach(img => img.addEventListener('error', () => img.parentElement.remove(), { once: true }));
+  bar.querySelectorAll('.plat-logo img').forEach(img => img.addEventListener('error', () => img.remove(), { once: true }));
   ensurePlatformLogos();
 };
 
 const setPlatformFilter = (next) => {
+  const added = [...next].find(k => !platformFilter.has(k));
   platformFilter = next;
   const focusKey = document.activeElement?.closest?.('#platformBar .plat-chip')?.dataset.platform;
   renderPlatformBar();
+  // Scelta, la piattaforma si allarga: sul telefono, se era in fondo alla riga,
+  // nome e numero finirebbero fuori dallo schermo.
+  const opened = added && document.querySelector(`#platformBar .plat-chip[data-platform="${added}"]`);
+  if (opened) {
+    opened.classList.add('is-opening');
+    opened.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
   applySearch();
   // Il riquadro e' stato ridisegnato: il fuoco torna sul chip appena premuto,
   // altrimenti con la tastiera si ricomincia ogni volta dal primo.
   const again = focusKey && document.querySelector(`#platformBar .plat-chip[data-platform="${focusKey}"]`);
-  if (again) again.focus();
+  if (again) again.focus({ preventScroll: true });
   else if (!platformFilter.size) document.querySelector('#platformBar .plat-chip')?.focus();
 };
 

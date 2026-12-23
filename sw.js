@@ -1,6 +1,10 @@
 // TVTRACKER — service worker
 // Va posizionato nella stessa cartella di index.html (la registrazione usa './sw.js')
 //
+// [v32] Filtro per piattaforma: solo i loghi, quadrati con gli angoli tondi
+// come le app sul telefono. Nome e numero di serie compaiono quando la
+// piattaforma e' scelta. Cambiati app.js, styles.css, index.html.
+//
 // [v31] Statistiche: i numeri grandi di "Serie viste" e "Visioni totali"
 // seguono i filtri "Sto guardando" e "Da vedere in futuro"; sotto resta il
 // numero pulito. Cambiati app.js e index.html.
@@ -205,7 +209,7 @@
 // Ora l'HTML resta network-first (deve poter cambiare subito), mentre
 // styles.css e app.js passano dal ramo cache-first: si scaricano una volta sola
 // e cambiano solo quando cambia VERSION.
-const VERSION = 'v31';
+const VERSION = 'v32';
 const CACHE = `tvtracker-${VERSION}`;
 // [v25] Fogli e immagini dei temi in una cache a parte: si riempie solo con il
 // tema che si usa davvero (niente precache di tutti i temi) e non cresce oltre
