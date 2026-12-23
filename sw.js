@@ -1,6 +1,10 @@
 // TVTRACKER — service worker
 // Va posizionato nella stessa cartella di index.html (la registrazione usa './sw.js')
 //
+// [v28] Statistiche: i numeri grandi di "Serie viste" e "Visioni totali"
+// seguono i filtri "Sto guardando" e "Da vedere in futuro"; sotto resta il
+// numero pulito. Cambiati app.js e index.html.
+//
 // [v27] Gli altri cinque temi delle serie, con immagini renderizzate a costo
 // zero (render_*.py, nessun servizio a pagamento): Prison Break (cemento,
 // filo spinato, rete, gru di carta, linee della pianta del carcere), Rick and
@@ -195,7 +199,7 @@
 // Ora l'HTML resta network-first (deve poter cambiare subito), mentre
 // styles.css e app.js passano dal ramo cache-first: si scaricano una volta sola
 // e cambiano solo quando cambia VERSION.
-const VERSION = 'v27';
+const VERSION = 'v28';
 const CACHE = `tvtracker-${VERSION}`;
 // [v25] Fogli e immagini dei temi in una cache a parte: si riempie solo con il
 // tema che si usa davvero (niente precache di tutti i temi) e non cresce oltre

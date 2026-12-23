@@ -247,7 +247,7 @@ check('la libreria di partenza e\' versionata (.gitignore)',
   'senza l\'eccezione il file non viene pubblicato e il Reset da ospite non trova nulla');
 check('.gitignore presente', fs.existsSync(path.join(ROOT, '.gitignore')));
 check('package.json presente', fs.existsSync(path.join(ROOT, 'package.json')));
-check('VERSION del service worker incrementata', /const VERSION = 'v26'/.test(sw));
+check('VERSION del service worker incrementata', /const VERSION = 'v28'/.test(sw));
 // [v16] Caricando dall'interfaccia web di GitHub le cartelle si perdono: run.js
 // e index.js erano finiti alla radice e npm test non partiva piu'.
 check('i test stanno in tests/', fs.existsSync(path.join(ROOT, 'tests/run.js')) && !fs.existsSync(path.join(ROOT, 'run.js')));
@@ -1262,12 +1262,24 @@ if (!jsdomOk) {
     check('la modale delle statistiche si apre', !!modal?.querySelector('.stx-kpis'));
     const kpi = (label) => [...(modal?.querySelectorAll('.stx-kpi') || [])]
       .find(k => k.querySelector('.stx-kpi-label')?.textContent === label)?.querySelector('.stx-kpi-value')?.textContent;
-    check('KPI separati: serie viste e visioni totali', kpi('Serie viste') === '2' && kpi('Visioni totali') === '3',
+    check('KPI separati: serie viste e visioni totali', kpi('Serie viste') === '4' && kpi('Visioni totali') === '5',
       `serie viste ${kpi('Serie viste')}, visioni ${kpi('Visioni totali')}`);
     const chip = modal?.querySelector('.stx-chip[data-opt="includeFuture"]');
     chip?.click();
     check('il filtro resta nella stessa modale e cambia stato',
       chip && chip.isConnected && chip.getAttribute('aria-pressed') === 'false');
+    // [v28] I numeri grandi seguono i filtri, sotto resta quello pulito.
+    const kpiSub = (label) => [...(modal?.querySelectorAll('.stx-kpi') || [])]
+      .find(k => k.querySelector('.stx-kpi-label')?.textContent === label)?.querySelector('.stx-kpi-sub')?.textContent || '';
+    check('senza "Da vedere in futuro" i numeri grandi scendono', kpi('Serie viste') === '3' && kpi('Visioni totali') === '4',
+      `${kpi('Serie viste')} / ${kpi('Visioni totali')}`);
+    check('...e sotto resta il numero pulito', /^2 già viste, più 1 in corso$/.test(kpiSub('Serie viste')) && /^3 già fatte .*più 1 in corso$/.test(kpiSub('Visioni totali')),
+      `${kpiSub('Serie viste')} | ${kpiSub('Visioni totali')}`);
+    const chipW = modal?.querySelector('.stx-chip[data-opt="includeWatching"]');
+    chipW?.click();
+    check('con i filtri spenti restano solo le viste', kpi('Serie viste') === '2' && kpi('Visioni totali') === '3',
+      `${kpi('Serie viste')} / ${kpi('Visioni totali')}`);
+    chipW?.click();
     check('i titoli delle statistiche sono pulsanti', !!modal?.querySelector('button.stx-list-main[data-title]'));
 
     // [v22] Osservatorio
@@ -1368,6 +1380,9 @@ if (!jsdomOk) {
     const off = t.computeStatistics({ includeWatching: false });
     check('serie viste uguali con e senza "Sto guardando"', on.seen === off.seen && on.seen === 3, `${on.seen} / ${off.seen}`);
     check('visioni uguali con e senza "Sto guardando"', on.viewings === off.viewings && on.viewings === 7, `${on.viewings} / ${off.viewings}`);
+    check('numeri grandi: un rewatch in corso e\' una visione in piu\', non una serie in piu\'',
+      on.seenShown === 6 && on.viewingsShown === 12 && off.seenShown === 5 && off.viewingsShown === 9,
+      `${on.seenShown}/${on.viewingsShown}, senza in corso ${off.seenShown}/${off.viewingsShown}`);
     check('una serie in tre categorie conta una volta, anche con due titoli', on.shows === 6, `libreria ${on.shows}`);
     check('gia\' viste e di nuovo in corso: elencate a parte', on.rewatching.join() === 'Dexter,Res a' && on.watching === 3,
       `${on.rewatching.join()} / in corso ${on.watching}`);
