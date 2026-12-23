@@ -1425,7 +1425,8 @@ body.is-dnd .show-card:hover { transform: none; box-shadow: var(--shadow); }
 .detail-item.clickable:hover { background: rgba(var(--accent-rgb), 0.14); border-left-color: var(--accent-light); transform: translateY(-2px); }
 .detail-item.clickable .detail-hint { font-size: var(--fs-2xs); color: var(--text-muted); text-transform: none; letter-spacing: 0; font-weight: 500; margin-top: 2px; opacity: 0.7; }
 .overview { line-height: 1.65; color: var(--text-muted); font-size: var(--fs-md); }
-.modal-footer { padding: 18px 28px; border-top: 1px solid var(--panel-border); display: flex; justify-content: space-between; align-items: center; }
+.modal-footer { padding: 18px 28px; border-top: 1px solid var(--panel-border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+.modal-footer > div { flex-wrap: wrap; }
 .external-link { display: inline-flex; align-items: center; gap: 8px; color: var(--accent-text); text-decoration: none; font-weight: 600; font-size: var(--fs-md); padding: 9px 18px; border-radius: var(--radius-sm); background: rgba(var(--accent-rgb), 0.1); transition: var(--transition); }
 .external-link:hover { background: rgba(var(--accent-rgb), 0.2); transform: translateY(-2px); }
 
@@ -1437,6 +1438,16 @@ body.is-dnd .show-card:hover { transform: none; box-shadow: var(--shadow); }
 .edit-form .form-input { min-width: auto; width: 100%; padding: 10px 14px; }
 .edit-actions { display: flex; gap: 10px; padding: 16px 28px; border-top: 1px solid var(--panel-border); }
 .edit-actions .btn { flex: 1; }
+/* [v30] Cambia serie abbinata: riusa le righe dei suggerimenti TMDB */
+.match-modal { max-width: 520px; }
+.match-note { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); line-height: 1.5; }
+.match-results { padding: 0 16px 20px; max-height: 50vh; overflow-y: auto; }
+.match-results.is-saving { opacity: 0.5; pointer-events: none; }
+.match-item { width: 100%; background: none; border: none; color: inherit; font-family: var(--font-body); text-align: left; align-items: flex-start; }
+.match-item[aria-current="true"] { background: rgba(var(--accent-rgb), 0.12); }
+.match-item .search-dropdown-meta small { display: block; }
+.match-item .match-overview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: var(--space-1); }
+.match-open-btn { margin-top: var(--space-4); }
 
 /* ---- TOGGLE & STATS ---- */
 .error-message { background: rgba(var(--accent-rgb), 0.08); border: 1px solid var(--accent); border-radius: var(--radius); padding: 16px; margin: 18px 0; color: var(--accent-text); text-align: center; }

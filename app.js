@@ -59,6 +59,42 @@ const isNumberedCat = (cat) => categoryTypeOf(cat) === 'custom';
 // Idempotente: si puo' chiamare a ogni avvio, dopo un'importazione e dopo uno
 // snapshot remoto. Ritorna true se ha cambiato qualcosa (quindi vale la pena
 // salvare).
+// ==================== [v30] ABBINAMENTI CON TMDB ====================
+// Una serie e' legata a TMDB da tmdbId (voce fra le serie) oppure da
+// tmdbMovieId: alcune docuserie TMDB le cataloga come film, e la ricerca fra le
+// serie non le trova. I due numeri vivono in campi separati perche' TMDB riusa
+// gli stessi id per serie e film: un id di film in tmdbId aprirebbe un'altra serie.
+// tmdbLocked: true vuol dire "scelta a mano", e nessun automatismo la cambia.
+const matchKey = (t) => String(t || '').toLowerCase().normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9/]+/g, ' ').trim();
+
+// Titoli che la vecchia ricerca abbinava alla serie sbagliata (vinceva il primo
+// omonimo) o non trovava. Valgono solo per le voci non scelte a mano.
+const MATCH_FIXES = {
+  'the watcher': { tmdbId: 210232 },          // Netflix 2022, non l'omonima precedente
+  'la guerra dei mondi': { tmdbId: 86374 },   // Canal+ 2019, non la serie del 1988
+  'what if': { tmdbId: 91363 },               // Marvel 2021, non l'omonima araba
+  'il mostro di firenze quel silenzio che non tace bugie e verita': { tmdbMovieId: 962826 },
+};
+
+// Una locandina incollata a mano resta; quella presa da TMDB segue l'abbinamento.
+const isTmdbPoster = (url) => String(url || '').startsWith('https://image.tmdb.org/t/p/');
+
+const setShowMatch = (show, { tmdbId, tmdbMovieId }) => {
+  delete show.tmdbId;
+  delete show.tmdbMovieId;
+  if (tmdbId) show.tmdbId = tmdbId; else show.tmdbMovieId = tmdbMovieId;
+  delete show.seasons_count;
+  if (isTmdbPoster(show.poster)) delete show.poster;
+};
+
+const applyMatchFix = (show) => {
+  const fix = !show.tmdbLocked && MATCH_FIXES[matchKey(show.title)];
+  if (!fix || (show.tmdbId === fix.tmdbId && show.tmdbMovieId === fix.tmdbMovieId)) return false;
+  setShowMatch(show, fix);
+  return true;
+};
+
 const ensureSchema = () => {
   let changed = false;
   const seenIds = new Set();
@@ -76,6 +112,7 @@ const ensureSchema = () => {
       seenIds.add(show.id);
       if (!Array.isArray(show.tags)) { show.tags = []; changed = true; }
       if (!show.addedAt) { show.addedAt = new Date().toISOString(); changed = true; }
+      if (applyMatchFix(show)) changed = true;
     }
   }
   return changed;
@@ -896,6 +933,30 @@ const pruneDetailsCache = () => {
   if (removed) persistDetailsCache();
 };
 
+// [v30] I dettagli in cache sono indicizzati per titolo: se l'abbinamento cambia
+// (correzione, scelta a mano, modifica arrivata da un altro dispositivo) quelli
+// vecchi sono di un'altra serie e vanno buttati. Con piu' copie dello stesso
+// titolo basta che una corrisponda: comparire in due categorie non deve far
+// ripartire la fetch a ogni render.
+const dropMismatchedDetails = () => {
+  const links = new Map();
+  for (const cat of data) for (const show of cat.shows) {
+    if (!show.tmdbId && !show.tmdbMovieId) continue;
+    if (!links.has(show.title)) links.set(show.title, new Set());
+    links.get(show.title).add(show.tmdbId ? `tv:${show.tmdbId}` : `movie:${show.tmdbMovieId}`);
+  }
+  let removed = false;
+  for (const [title, wanted] of links) {
+    if (!showDetailsCache.has(title)) continue;
+    const d = showDetailsCache.get(title);
+    if (d && wanted.has(d.movie_id ? `movie:${d.movie_id}` : `tv:${d.id}`)) continue;
+    showDetailsCache.delete(title);
+    detailsFetchedAt.delete(title);
+    removed = true;
+  }
+  if (removed) persistDetailsCache();
+};
+
 // [v17] Ora di download di ogni voce (title -> ms). E' cio' che decide se una
 // voce va rinfrescata, e NON viene toccata dal salvataggio: prima ogni
 // persistDetailsCache riscriveva ts = adesso per tutte le voci.
@@ -1348,15 +1409,16 @@ const persistProvidersCache = () => {
 
 // [5] Disponibilità streaming: TMDB espone gratuitamente gli stessi dati di JustWatch
 // tramite l'endpoint watch/providers, quindi non serve una chiave API separata.
-const fetchWatchProviders = async (tmdbId) => {
-  if (!tmdbId) return null;
-  if (watchProvidersCache.has(tmdbId)) return watchProvidersCache.get(tmdbId);
+const fetchWatchProviders = async (tmdbId, movieId = null) => {
+  const key = movieId ? `movie:${movieId}` : tmdbId;
+  if (!key) return null;
+  if (watchProvidersCache.has(key)) return watchProvidersCache.get(key);
   try {
-    const res = await fetch(`https://api.themoviedb.org/3/tv/${tmdbId}/watch/providers?api_key=${TMDB_API_KEY}`);
+    const res = await fetch(`https://api.themoviedb.org/3/${movieId ? `movie/${movieId}` : `tv/${tmdbId}`}/watch/providers?api_key=${TMDB_API_KEY}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const j = await res.json();
     const result = j.results?.IT || j.results?.US || null;
-    watchProvidersCache.set(tmdbId, result);
+    watchProvidersCache.set(key, result);
     persistProvidersCache();
     return result;
   } catch (e) {
@@ -2055,7 +2117,9 @@ const seedIdOf = (seed) => hashString(stableStringify({ cats: seed.cats, ratings
 // diario. id, addedAt, tmdbId, poster e seasons_count li riempie l'app da sola
 // e non devono far credere che l'ospite abbia modificato qualcosa.
 const guestContentHash = () => hashString(stableStringify({
-  lib: data.map(c => [c.name, c.shows.map(s => [s.title, s.progress ?? null, (s.tags || []).join('|')])]),
+  lib: data.map(c => [c.name, c.shows.map(s => [s.title, s.progress ?? null, (s.tags || []).join('|'),
+    // Solo se scelto a mano: cosi' le impronte gia' salvate restano valide.
+    ...(s.tmdbLocked ? [s.tmdbId || `movie:${s.tmdbMovieId}`] : [])])]),
   ratings: ratingsData,
   watch: watchData,
 }));
@@ -2315,13 +2379,17 @@ const levenshteinDistance = (a, b) => {
 const findBestMatch = (query, results) => {
   if (!results?.length) return null;
   const queryLower = query.toLowerCase().trim();
+  // [v30] Fra piu' omonimi (senza contare maiuscole e punteggiatura) vince il
+  // piu' votato, non il primo: "The Watcher" e "What If...?" prendevano una
+  // serie sconosciuta con lo stesso nome.
+  const wanted = matchKey(query);
+  const sameName = wanted ? results.filter(r => matchKey(r.name) === wanted || matchKey(r.original_name) === wanted) : [];
+  if (sameName.length) return sameName.reduce((a, b) => ((b.vote_count || 0) > (a.vote_count || 0) ? b : a));
   let bestResult = results[0];
   let bestScore = -1;
   for (const r of results) {
     const name = (r.name || '').toLowerCase().trim();
     const original = (r.original_name || '').toLowerCase().trim();
-    // Priorità: exact match > 95% simile > primo risultato
-    if (name === queryLower || original === queryLower) return r;
     const nameScore = 1 - levenshteinDistance(queryLower, name);
     const origScore = 1 - levenshteinDistance(queryLower, original);
     const score = Math.max(nameScore, origScore);
@@ -2363,6 +2431,29 @@ const slimEpisode = (ep) => ep ? {
   still_path: ep.still_path || null,
 } : null;
 
+// [v30] Un film ha una risposta fatta diversamente: la si riporta alla forma di
+// una serie con una stagione da un episodio, cosi' il resto dell'app non cambia.
+const movieAsShow = (m) => ({
+  ...m,
+  name: m.title, original_name: m.original_title,
+  first_air_date: m.release_date,
+  number_of_episodes: 1,
+  seasons: [{ season_number: 1, episode_count: 1, name: 'Puntata unica', air_date: m.release_date || null }],
+  status: m.status === 'Released' ? 'Ended' : m.status,
+  networks: m.production_companies,
+  origin_country: m.origin_country || m.production_countries?.map(c => c.iso_3166_1),
+  episode_run_time: m.runtime ? [m.runtime] : [],
+});
+
+// L'abbinamento salvato per un titolo, da qualunque sua copia: se una copia non
+// ce l'ha, non deve far partire una ricerca che contraddice le altre.
+const savedLinkOf = (title) => {
+  for (const cat of data) for (const show of cat.shows) {
+    if (show.title === title && (show.tmdbId || show.tmdbMovieId)) return show;
+  }
+  return null;
+};
+
 // [v17] { force: true } riscarica anche se la voce c'e' gia' (aggiornamento in
 // background). Se la rete fallisce si tiene e si restituisce la voce vecchia:
 // un dato di ieri e' meglio di "Impossibile caricare i dettagli".
@@ -2376,8 +2467,10 @@ const fetchShowDetails = async (title, knownId = null, { force = false, urgent =
       // [PERF] Se conosciamo già l'ID TMDB della serie (salvato dopo il primo
       // fetch, o scelto dall'autocomplete) saltiamo del tutto la ricerca testuale:
       // dimezza le chiamate di rete per le serie già viste in passato.
-      let tmdbId = knownId;
-      if (!tmdbId) {
+      const saved = knownId ? null : savedLinkOf(title);
+      let tmdbId = knownId || saved?.tmdbId || null;
+      const movieId = tmdbId ? null : saved?.tmdbMovieId;
+      if (!tmdbId && !movieId) {
         const sr = await fetch(`https://api.themoviedb.org/3/search/tv?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(title)}&language=it-IT`);
         if (!sr.ok) throw new Error(`search HTTP ${sr.status}`);
         const sj = await sr.json();
@@ -2389,13 +2482,17 @@ const fetchShowDetails = async (title, knownId = null, { force = false, urgent =
       // si conserva solo il minimo indispensabile (vedi sotto): la risposta
       // grezza contiene centinaia di nomi e decine di video, e questa cache
       // finisce in localStorage.
-      const dr = await fetch(`https://api.themoviedb.org/3/tv/${tmdbId}?api_key=${TMDB_API_KEY}&language=it-IT&append_to_response=credits,videos,watch/providers&include_video_language=it,en,null`);
+      const dr = await fetch(`https://api.themoviedb.org/3/${movieId ? `movie/${movieId}` : `tv/${tmdbId}`}?api_key=${TMDB_API_KEY}&language=it-IT&append_to_response=credits,videos,watch/providers&include_video_language=it,en,null`);
       if (!dr.ok) throw new Error(`details HTTP ${dr.status}`);
-      const details = await dr.json();
+      const raw = await dr.json();
+      const details = movieId ? movieAsShow(raw) : raw;
       const filteredSeasons = (details.seasons||[]).filter(s=>s.season_number>0).sort((a,b)=>a.season_number-b.season_number);
       const showDetails = {
         v: DETAILS_SCHEMA_VERSION,
-        id: details.id, title: details.name, original_title: details.original_name,
+        // L'id CHIESTO, non quello della risposta: dropMismatchedDetails lo
+        // confronta con quello salvato, e una differenza farebbe ripartire la
+        // fetch a ogni render.
+        id: movieId ? null : tmdbId, ...(movieId ? { movie_id: movieId } : {}), title: details.name, original_title: details.original_name,
         overview: details.overview||'Nessuna descrizione disponibile.',
         poster_path: details.poster_path,
         vote_average: details.vote_average?.toFixed(1)||'N/A',
@@ -2463,6 +2560,7 @@ const fetchPoster = async (title, knownId = null) => {
 // avviene subito, in modo sincrono, senza nessuna rete.
 // Ritorna true se sono arrivati dati nuovi da TMDB (vale la pena ridisegnare).
 const prefetchDetails = async () => {
+  dropMismatchedDetails(); // [v30]
   const tasks = [];
   let showsUpdated = false;
   const versionBefore = detailsVersion;
@@ -2472,7 +2570,7 @@ const prefetchDetails = async () => {
     // se fosse undefined (es. voce di cache vecchia/malformata), assegnarlo
     // comunque lascerebbe show.tmdbId/seasons_count "ancora da impostare" per
     // sempre, riattivando showsUpdated=true (e quindi il re-render) ad ogni giro.
-    if (!show.tmdbId && cached.id) { show.tmdbId = cached.id; showsUpdated = true; }
+    if (!show.tmdbId && !show.tmdbMovieId && cached.id) { show.tmdbId = cached.id; showsUpdated = true; }
     if (show.seasons_count === undefined && cached.number_of_seasons !== undefined) { show.seasons_count = cached.number_of_seasons; showsUpdated = true; }
   };
   for (const cat of data) {
@@ -2545,7 +2643,7 @@ const refreshStaleDetails = ({ force = false } = {}) => {
   stale.sort((a, b) => a.prio - b.prio);
 
   const refreshOne = ({ show }) => {
-    const id = showDetailsCache.get(show.title)?.id || show.tmdbId || null;
+    const id = show.tmdbId || showDetailsCache.get(show.title)?.id || null;
     return fetchShowDetails(show.title, id, { force: true }).catch(() => null);
   };
 
@@ -2752,6 +2850,17 @@ const applySearch = () => {
 };
 
 // ==================== AUTOCOMPLETE TMDB ====================
+// Anno, paese e titolo originale: cio' che distingue due serie omonime.
+const tmdbResultMeta = (r) => {
+  const name = r.name || r.title || '';
+  const original = r.original_name || r.original_title || '';
+  return [
+    (r.first_air_date || r.release_date || '').split('-')[0],
+    (r.origin_country || []).join(', '),
+    original && original !== name ? original : '',
+  ].filter(Boolean).join(' · ');
+};
+
 // FIX #2b: i timer erano indicizzati con un oggetto DOM come chiave -> tutti gli input
 // condividevano la stessa chiave "[object HTMLInputElement]". Ora WeakMap.
 const debounceTimers = new WeakMap();
@@ -2784,7 +2893,7 @@ document.addEventListener('input', (e) => {
       dropdown.innerHTML = results.map(r => `
         <div class="autocomplete-item" data-title="${escapeHtml(r.name)}" data-poster="${r.poster_path ? TMDB_IMG + r.poster_path : ''}" data-year="${r.first_air_date ? r.first_air_date.split('-')[0] : ''}" data-id="${r.id}">
           <img src="${r.poster_path ? TMDB_IMG + r.poster_path : PLACEHOLDER_IMG}" alt="">
-          <div><strong>${escapeHtml(r.name)}</strong><br><small>${r.first_air_date ? r.first_air_date.split('-')[0] : ''}</small></div>
+          <div><strong>${escapeHtml(r.name)}</strong><br><small>${escapeHtml(tmdbResultMeta(r))}</small></div>
         </div>
       `).join('');
       dropdown.style.display = results.length ? 'block' : 'none';
@@ -3741,7 +3850,7 @@ const addFromTmdbItem = (item, anchorEl) => {
       const target = data[i];
       if (!target) return;
       if (catHasTitle(target, title)) { showToast(`"${title}" e' gia' presente in "${target.name}".`); return; }
-      const newShow = { id: generateId(), title, poster, tmdbId, progress: '0', addedAt: new Date().toISOString(), tags: [] };
+      const newShow = { id: generateId(), title, poster, tmdbId, ...(tmdbId ? { tmdbLocked: true } : {}), progress: '0', addedAt: new Date().toISOString(), tags: [] };
       target.shows.push(newShow);
       await saveData();
       const input = document.getElementById('searchInput');
@@ -4654,6 +4763,7 @@ const buildCardMenuItems = (catIdx, showIdx, show) => {
   return [
     { icon: 'fa-info-circle',  label: 'Dettagli',  onSelect: () => openShowDetails(show.title) },
     { icon: 'fa-edit',         label: 'Modifica',  onSelect: () => openEditModal(catIdx, showIdx) },
+    { icon: 'fa-link',         label: 'Serie sbagliata?', onSelect: () => openMatchModal(show.title) },
     { icon: 'fa-star',         label: 'Vota',      onSelect: () => openRatingModal(show.title, show.poster) },
     { icon: 'fa-share-nodes',  label: 'Condividi', onSelect: () => shareShowCard(show.title) },
     { icon: 'fa-code-compare', label: compareSelection.includes(show.id) ? 'Togli dal confronto' : 'Confronta', onSelect: () => toggleCompare(show.id) },
@@ -5405,7 +5515,7 @@ const showViews = viewsOf(show);
       const tmdbId = titleInput.dataset.tmdbId ? parseInt(titleInput.dataset.tmdbId, 10) : undefined; // [PERF]
       const matched = progress.match(/[\d.]+/);
       progress = matched ? matched[0] : (progress ? progress : undefined);
-      const newShow = { id: generateId(), title, progress: progress || undefined, poster, tmdbId, addedAt: new Date().toISOString(), tags: [] };
+      const newShow = { id: generateId(), title, progress: progress || undefined, poster, tmdbId, ...(tmdbId ? { tmdbLocked: true } : {}), addedAt: new Date().toISOString(), tags: [] };
       data[catIdx].shows.push(newShow);
       saveData();
       delete titleInput.dataset.tmdbId;
@@ -5687,6 +5797,104 @@ const openEditModal = (catIdx, showIdx) => {
   };
 };
 
+// ==================== [v30] CAMBIA SERIE ABBINATA ====================
+// Titolo, voti, date e diario restano dove sono: cambia solo la voce TMDB da cui
+// arrivano trama, cast, stagioni e locandina.
+const relinkShow = async (title, link) => {
+  // Una fetch gia' in volo scriverebbe in cache i dettagli della serie vecchia.
+  await inFlightDetails.get(title);
+  for (const cat of data) for (const show of cat.shows) {
+    if (show.title !== title) continue;
+    setShowMatch(show, link);
+    show.tmdbLocked = true;
+  }
+  showDetailsCache.delete(title);
+  detailsFetchedAt.delete(title);
+  failedFetchAt.delete(title);
+  await saveData();
+  await render();
+};
+
+// "https://www.themoviedb.org/tv/91363-what-if" -> { kind: 'tv', id: 91363 }
+const parseTmdbLink = (text) => {
+  const m = String(text).match(/themoviedb\.org\/(tv|movie)\/(\d+)/i);
+  return m ? { kind: m[1].toLowerCase(), id: Number(m[2]) } : null;
+};
+
+const searchMatches = async (query) => {
+  const get = async (path, params = '') => {
+    const res = await fetch(`https://api.themoviedb.org/3/${path}?api_key=${TMDB_API_KEY}&language=it-IT${params}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  };
+  const link = parseTmdbLink(query);
+  if (link) {
+    const one = [await get(`${link.kind}/${link.id}`)];
+    return link.kind === 'tv' ? { tv: one, movie: [] } : { tv: [], movie: one };
+  }
+  const q = `&query=${encodeURIComponent(query)}`;
+  const [tv, movie] = await Promise.all([get('search/tv', q), get('search/movie', q)]);
+  return { tv: (tv.results || []).slice(0, 10), movie: (movie.results || []).slice(0, 4) };
+};
+
+const openMatchModal = (title) => {
+  const ref = findShowRef(title);
+  if (!ref) return;
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay';
+  modal.innerHTML = `<div class="modal-content edit-modal match-modal"><div class="modal-header"><h2>Scegli la serie giusta</h2><button class="modal-close" aria-label="Chiudi">&times;</button></div>
+    <div class="edit-form"><label for="matchQuery">Titolo o link di TMDB</label><input id="matchQuery" type="text" class="form-input" value="${escapeHtml(title)}" autocomplete="off" />
+    <p class="match-note">Titolo, voti, date e diario restano i tuoi: cambiano trama, cast, stagioni e locandina.</p></div>
+    <div class="match-results" id="matchResults" aria-live="polite"></div></div>`;
+  mountModal(modal);
+  const closeModal = () => modal.remove();
+  modal.querySelector('.modal-close').onclick = closeModal;
+  modal.onclick = (e) => { if (e.target === modal) closeModal(); };
+  const input = modal.querySelector('#matchQuery');
+  const box = modal.querySelector('#matchResults');
+
+  const itemHtml = (kind) => (r) => {
+    const current = Number(kind === 'tv' ? ref.show.tmdbId : ref.show.tmdbMovieId) === r.id;
+    return `<button type="button" class="search-dropdown-item match-item" data-kind="${kind}" data-id="${r.id}"${current ? ' aria-current="true"' : ''}>
+      <img src="${r.poster_path ? TMDB_IMG + escapeHtml(r.poster_path) : PLACEHOLDER_IMG}" alt="" loading="lazy">
+      <span class="search-dropdown-meta"><strong>${escapeHtml(r.name || r.title || 'Senza titolo')}</strong>
+        <small>${escapeHtml(tmdbResultMeta(r))}${current ? ' · abbinata ora' : ''}</small>
+        ${r.overview ? `<small class="match-overview">${escapeHtml(r.overview)}</small>` : ''}</span></button>`;
+  };
+  const status = (text) => { box.innerHTML = `<div class="search-dropdown-status">${escapeHtml(text)}</div>`; };
+
+  let seq = 0;
+  const run = async () => {
+    const mine = ++seq;
+    const query = input.value.trim();
+    if (query.length < 2) { status('Scrivi almeno due lettere.'); return; }
+    if (!navigator.onLine) { status('Serve la connessione per cercare su TMDB.'); return; }
+    status('Cerco su TMDB...');
+    try {
+      const { tv, movie } = await searchMatches(query);
+      if (mine !== seq) return;
+      if (!tv.length && !movie.length) { status('Nessun risultato. Prova con meno parole, con il titolo originale o incollando il link della pagina TMDB.'); return; }
+      box.innerHTML = (tv.length ? tv.map(itemHtml('tv')).join('') : '<div class="search-dropdown-status">Nessuna serie con questo titolo.</div>')
+        + (movie.length ? `<div class="search-dropdown-head">Catalogate come film su TMDB</div>${movie.map(itemHtml('movie')).join('')}` : '');
+    } catch (e) {
+      if (mine === seq) status('Ricerca su TMDB non riuscita.');
+    }
+  };
+  let timer = null;
+  input.oninput = () => { clearTimeout(timer); timer = setTimeout(run, 400); };
+  box.onclick = async (e) => {
+    const item = e.target.closest('.match-item');
+    if (!item || box.classList.contains('is-saving')) return;
+    box.classList.add('is-saving');
+    const id = Number(item.dataset.id);
+    await relinkShow(title, item.dataset.kind === 'tv' ? { tmdbId: id } : { tmdbMovieId: id });
+    closeModal();
+    showToast(`Abbinamento di "${title}" aggiornato.`, 'success');
+    openShowDetails(title);
+  };
+  run();
+};
+
 const openShowDetails = async (title) => {
   const modal = document.createElement('div');
   modal.className = 'modal-overlay';
@@ -5697,9 +5905,10 @@ const openShowDetails = async (title) => {
   modal.onclick = (e) => { if (e.target === modal) closeModal(); };
   // Se in cache c'è una voce salvata prima di trailer e cast, la si butta e si
   // ricarica SOLO questa serie: una richiesta, solo quando serve davvero.
+  dropMismatchedDetails(); // [v30]
   const cachedEntry = showDetailsCache.get(title);
   if (cachedEntry && cachedEntry.v !== DETAILS_SCHEMA_VERSION) showDetailsCache.delete(title);
-  const knownId = cachedEntry?.id || findShowRef(title)?.show.tmdbId || null;
+  const knownId = findShowRef(title)?.show.tmdbId || cachedEntry?.id || null;
   // [v25] Dexter si apre col tema Dexter, anche se l'app ne usa un altro.
   applySeriesTheme(modal, knownId);
   let details;
@@ -5716,7 +5925,9 @@ const openShowDetails = async (title) => {
   }
   if (!document.body.contains(modal)) return;
   if (!details) {
-    modal.querySelector('.modal-body').innerHTML = `<div style="padding:40px;text-align:center;grid-column:1/-1">Impossibile caricare i dettagli</div>`;
+    modal.querySelector('.modal-body').innerHTML = `<div style="padding:40px;text-align:center;grid-column:1/-1">Impossibile caricare i dettagli${findShowRef(title) ? '<br><button class="btn btn-secondary match-open-btn" id="matchDetailsBtn"><i class="fas fa-link btn-icon"></i> Cerca la serie giusta</button>' : ''}</div>`;
+    const matchBtn = modal.querySelector('#matchDetailsBtn');
+    if (matchBtn) matchBtn.onclick = () => { closeModal(); openMatchModal(title); };
     return;
   }
 
@@ -5956,7 +6167,7 @@ const openShowDetails = async (title) => {
   const loadProviders = async () => {
     const body = modal.querySelector('#providersBody');
     if (!body) return;
-    const prov = await fetchWatchProviders(details.id);
+    const prov = await fetchWatchProviders(details.id, details.movie_id);
     if (!document.body.contains(modal)) return;
     body.innerHTML = renderProvidersHtml(prov);
   };
@@ -6008,9 +6219,11 @@ const openShowDetails = async (title) => {
   modal.querySelector('.modal-body').innerHTML = `<div class="modal-poster-col"><img class="modal-poster" src="${escapeHtml(posterUrl)}" alt="${escapeHtml(title)}">${trailerHtml}</div><div class="modal-details"><div class="detail-row">${ratingCompareHtml}<div class="detail-item clickable" id="seasonsDetailItem"><h4>Stagioni</h4><p>${details.number_of_seasons}</p><div class="detail-hint"><i class="fas fa-list-ol"></i> Vedi episodi</div></div><div class="detail-item"><h4>Episodi</h4><p>${details.number_of_episodes}</p></div></div><div class="detail-row"><div class="detail-item"><h4>Genere</h4><p>${escapeHtml(details.genres)}</p></div><div class="detail-item"><h4>Stato</h4><p>${escapeHtml(details.status)}</p></div></div><div class="detail-row"><div class="detail-item"><h4>Trama</h4><p class="overview">${escapeHtml(details.overview)}</p></div></div>${castHtml}<div class="detail-row"><div class="detail-item" id="watchTimeContainer"></div></div>${isCurrentlyWatching ? `<div class="detail-row"><div class="detail-item" id="episodeChecklistContainer"></div></div>` : ''}<div class="detail-row"><div class="detail-item" id="providersContainer"><h4><i class="fas fa-tv"></i> Dove guardarla</h4><div id="providersBody" class="wt-providers-body"><i class="fas fa-circle-notch fa-spin"></i> Ricerca piattaforme...</div></div></div><div class="detail-row"><div class="detail-item" id="journalContainer"></div></div></div>`;
   const footer = document.createElement('div');
   footer.className = 'modal-footer';
-  footer.innerHTML = `<a href="https://www.themoviedb.org/tv/${details.id}" target="_blank" rel="noopener" class="external-link"><i class="fas fa-external-link-alt"></i> Vedi su TMDB</a><div style="display:flex;gap:10px;"><button class="btn btn-secondary" id="shareDetailsBtn"><i class="fas fa-share-nodes btn-icon"></i> Condividi</button><button class="btn btn-primary" id="closeDetailsBtn">Chiudi</button></div>`;
+  footer.innerHTML = `<a href="https://www.themoviedb.org/${details.movie_id ? `movie/${details.movie_id}` : `tv/${details.id}`}" target="_blank" rel="noopener" class="external-link"><i class="fas fa-external-link-alt"></i> Vedi su TMDB</a><div style="display:flex;gap:10px;">${findShowRef(title) ? '<button class="btn btn-secondary" id="matchDetailsBtn"><i class="fas fa-link btn-icon"></i> Serie sbagliata?</button>' : ''}<button class="btn btn-secondary" id="shareDetailsBtn"><i class="fas fa-share-nodes btn-icon"></i> Condividi</button><button class="btn btn-primary" id="closeDetailsBtn">Chiudi</button></div>`;
   modal.querySelector('.modal-content').appendChild(footer);
   footer.querySelector('#closeDetailsBtn').onclick = closeModal;
+  const matchBtn = footer.querySelector('#matchDetailsBtn');
+  if (matchBtn) matchBtn.onclick = () => { closeModal(); openMatchModal(title); };
   footer.querySelector('#shareDetailsBtn').onclick = () => shareShowCard(title);
   const seasonsItem = modal.querySelector('#seasonsDetailItem');
   if (seasonsItem) seasonsItem.onclick = () => openSeasonsBreakdown(details, title);

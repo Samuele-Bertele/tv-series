@@ -1,6 +1,12 @@
 // TVTRACKER — service worker
 // Va posizionato nella stessa cartella di index.html (la registrazione usa './sw.js')
 //
+// [v30] Serie abbinate male su TMDB: "Serie sbagliata?" nella scheda e nel menu
+// della card per scegliere quella giusta (anche incollando il link, anche se
+// TMDB la cataloga come film); corrette The Watcher, La guerra dei mondi, What
+// If...? e Il mostro di Firenze; fra omonimi vince la piu' votata. Cambiati
+// app.js, styles.css, index.html, data/Samuele-data.json.
+//
 // [v27] Gli altri cinque temi delle serie, con immagini renderizzate a costo
 // zero (render_*.py, nessun servizio a pagamento): Prison Break (cemento,
 // filo spinato, rete, gru di carta, linee della pianta del carcere), Rick and
@@ -195,7 +201,7 @@
 // Ora l'HTML resta network-first (deve poter cambiare subito), mentre
 // styles.css e app.js passano dal ramo cache-first: si scaricano una volta sola
 // e cambiano solo quando cambia VERSION.
-const VERSION = 'v27';
+const VERSION = 'v30';
 const CACHE = `tvtracker-${VERSION}`;
 // [v25] Fogli e immagini dei temi in una cache a parte: si riempie solo con il
 // tema che si usa davvero (niente precache di tutti i temi) e non cresce oltre
