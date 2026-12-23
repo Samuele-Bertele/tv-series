@@ -247,7 +247,7 @@ check('la libreria di partenza e\' versionata (.gitignore)',
   'senza l\'eccezione il file non viene pubblicato e il Reset da ospite non trova nulla');
 check('.gitignore presente', fs.existsSync(path.join(ROOT, '.gitignore')));
 check('package.json presente', fs.existsSync(path.join(ROOT, 'package.json')));
-check('VERSION del service worker incrementata', /const VERSION = 'v32'/.test(sw));
+check('VERSION del service worker incrementata', /const VERSION = 'v33'/.test(sw));
 // [v16] Caricando dall'interfaccia web di GitHub le cartelle si perdono: run.js
 // e index.js erano finiti alla radice e npm test non partiva piu'.
 check('i test stanno in tests/', fs.existsSync(path.join(ROOT, 'tests/run.js')) && !fs.existsSync(path.join(ROOT, 'run.js')));
@@ -665,9 +665,9 @@ group('9h. v24: piattaforme e serie in piu\' categorie (struttura)');
   check('la riga delle piattaforme sta nella pagina e sparisce in stampa',
     /<div class="plat-bar" id="platformBar" hidden><\/div>/.test(html)
     && /@media print \{ \.plat-bar \{ display: none !important; \} \}/.test(css));
-  check('sul telefono la riga scorre, con loghi da almeno 44px',
-    /\.plat-row \{\s*flex-wrap: nowrap; overflow-x: auto;/.test(css) && [...css.matchAll(/--plat-size: (\d+)px/g)].every(m => Number(m[1]) >= 44)
-    && /height: var\(--plat-size\); min-width: var\(--plat-size\)/.test(css));
+  check('loghi centrati che vanno a capo, da almeno 44px',
+    /\.plat-row \{\s*display: flex; flex-wrap: wrap; justify-content: center;/.test(css) && [...css.matchAll(/--plat-size: (\d+)px/g)].every(m => Number(m[1]) >= 44)
+    && /width: var\(--plat-size\); min-height: var\(--plat-size\)/.test(css));
   check('statistiche: le copie di una serie si raccolgono prima di contarle',
     /const librarySeries = \(/.test(appJs) && /const series = librarySeries\(\{ includeFuture, includeWatching \}\);/.test(appJs)
     && !/seenTitles/.test(appJs));

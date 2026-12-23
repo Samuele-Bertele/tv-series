@@ -1622,14 +1622,10 @@ const renderPlatformBar = () => {
     : `Abbonamenti in Italia, dati JustWatch.${waiting}`;
   // "Mostra tutte" sta sotto, accanto al conteggio, e non in coda ai chip: in
   // coda andava a capo su desktop e sul telefono finiva fuori dallo schermo.
-  // Sul telefono la riga scorre: ridisegnandola si perderebbe il punto in cui
-  // eri, e toccando HBO Max in fondo si tornerebbe a Netflix.
-  const scrollX = bar.querySelector('.plat-row')?.scrollLeft || 0;
   bar.innerHTML = `<div class="plat-row" role="group" aria-label="Filtra per piattaforma">${chips}</div>`
     + `<div class="plat-foot"><p class="plat-note" role="status">${note}</p>`
     + (platformFilter.size ? `<button type="button" class="plat-clear"><i class="fas fa-times" aria-hidden="true"></i> Mostra tutte</button>` : '')
     + `</div>`;
-  if (scrollX) bar.querySelector('.plat-row').scrollLeft = scrollX;
   bar.querySelectorAll('.plat-logo img').forEach(img => img.addEventListener('error', () => img.remove(), { once: true }));
   ensurePlatformLogos();
 };
@@ -1639,13 +1635,9 @@ const setPlatformFilter = (next) => {
   platformFilter = next;
   const focusKey = document.activeElement?.closest?.('#platformBar .plat-chip')?.dataset.platform;
   renderPlatformBar();
-  // Scelta, la piattaforma si allarga: sul telefono, se era in fondo alla riga,
-  // nome e numero finirebbero fuori dallo schermo.
-  const opened = added && document.querySelector(`#platformBar .plat-chip[data-platform="${added}"]`);
-  if (opened) {
-    opened.classList.add('is-opening');
-    opened.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }
+  // Nome e numero entrano con un'animazione solo sulla piattaforma appena
+  // scelta, non a ogni ridisegno.
+  if (added) document.querySelector(`#platformBar .plat-chip[data-platform="${added}"]`)?.classList.add('is-opening');
   applySearch();
   // Il riquadro e' stato ridisegnato: il fuoco torna sul chip appena premuto,
   // altrimenti con la tastiera si ricomincia ogni volta dal primo.
